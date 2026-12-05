@@ -81,13 +81,18 @@ class CapabilityRegistry:
             self._loaded[identity_id] = instances
         return self._loaded[identity_id]
 
-    def _save(self, identity_id: str) -> None:
+    def _save(self, identity_id: str, *, removed: Optional[str] = None) -> None:
         instances = self._loaded.get(identity_id, {})
-        entries = [
+        raw = self._storage.load(identity_id, self.CAP_NAMESPACE) or {}
+        # A deployment may not load every installed plugin. Preserve those
+        # records rather than silently uninstalling them on an unrelated edit.
+        entries = [entry for entry in raw.get("installed", [])
+                   if entry.get("id") not in instances and entry.get("id") != removed]
+        entries += [
             {"id": c.id, "version": c.version, "config": c._config}
             for c in instances.values()
         ]
-        self._storage.save(identity_id, self.CAP_NAMESPACE, {"installed": entries})
+        self._storage.save(identity_id, self.CAP_NAMESPACE, {**raw, "installed": entries})
 
     # ── Public API ─────────────────────────────────────────────────────
 
@@ -127,7 +132,7 @@ class CapabilityRegistry:
         if cap_id in caps:
             caps[cap_id].uninstall(identity_id, self._storage)
             del caps[cap_id]
-            self._save(identity_id)
+            self._save(identity_id, removed=cap_id)
             self._revoke_capability_grants(identity_id, cap_id)
 
     def get(self, identity_id: str, cap_id: str) -> Optional[Capability]:

@@ -5,6 +5,7 @@ Each domain object must survive a full runtime restart via the StorageBackend.
 Tests cover both JSONFileBackend and SQLiteBackend.
 """
 
+import json
 from pathlib import Path
 
 import pytest
@@ -206,3 +207,132 @@ class TestCrossDomainPersistence:
         assert len(edges) >= 1
 
         assert len(rt2.goal_engine) >= 1
+
+
+class TestJSONNamespaceListing:
+    """list_namespaces must stay correct without parsing full payloads."""
+
+    def test_list_namespaces_skips_large_payload_bodies(self, tmp_path: Path):
+        from runtime.persistence import JSONFileBackend
+
+        backend = JSONFileBackend(root_dir=str(tmp_path / "store"))
+        payload = {"blob": "x" * 250_000, "items": [{"n": i} for i in range(500)]}
+        backend.save("heavy-id", "publications.daily.2026-11-23", {"status": "ok"})
+        backend.save("heavy-id", "operations.provenance", payload)
+        backend.save("heavy-id", "autonomy.objectives", {"items": []})
+
+        listed = backend.list_namespaces("heavy-id")
+        assert listed == [
+            "autonomy.objectives",
+            "operations.provenance",
+            "publications.daily.2026-11-23",
+        ]
+        restored = JSONFileBackend(root_dir=str(tmp_path / "store"))
+        assert restored.list_namespaces("heavy-id") == listed
+        assert restored.load("heavy-id", "operations.provenance") == payload
+
+    def test_list_namespaces_isolates_corrupt_envelope(self, tmp_path: Path):
+        from runtime.persistence import JSONFileBackend, NamespaceEnvelopeError
+
+        backend = JSONFileBackend(root_dir=str(tmp_path / "store"))
+        backend.save("bad-id", "good.ns", {"ok": True})
+        identity_dir = next((tmp_path / "store").glob("identity-*"))
+        corrupt = identity_dir / "namespace-deadbeef.json"
+        corrupt.write_text("{not-json", encoding="utf-8")
+        empty = identity_dir / "namespace-empty.json"
+        empty.write_text("", encoding="utf-8")
+        truncated = identity_dir / "namespace-trunc.json"
+        truncated.write_text('{"format": "identityos-json-v2", "namespace":', encoding="utf-8")
+
+        listed = backend.list_namespaces("bad-id")
+        assert listed == ["good.ns"]
+        reasons = {err["reason"] for err in backend.last_namespace_scan_errors}
+        assert reasons & {"malformed JSON", "empty"}
+        # Damaged artifacts remain on disk; explicit load is an actionable error.
+        assert corrupt.exists() and corrupt.read_text(encoding="utf-8") == "{not-json"
+        assert empty.exists() and empty.stat().st_size == 0
+        # Explicit access to damaged state must not look like a missing namespace.
+        assert backend.load("bad-id", "good.ns") == {"ok": True}
+
+    def test_load_empty_envelope_is_not_missing(self, tmp_path: Path):
+        from runtime.persistence import JSONFileBackend, NamespaceEnvelopeError
+
+        backend = JSONFileBackend(root_dir=str(tmp_path / "store"))
+        backend.save("id1", "ns.a", {"v": 1})
+        path = backend._ns_path("id1", "ns.a")
+        path.write_text("", encoding="utf-8")
+        with pytest.raises(NamespaceEnvelopeError) as caught:
+            backend.load("id1", "ns.a")
+        assert caught.value.reason == "empty"
+        assert path.exists() and path.stat().st_size == 0
+
+    def test_atomic_save_survives_and_lists_after_restart(self, tmp_path: Path):
+        from runtime.persistence import JSONFileBackend
+
+        root = tmp_path / "store"
+        backend = JSONFileBackend(root_dir=str(root))
+        backend.save("id1", "ns.a", {"v": 1})
+        backend.save("id1", "ns.b", {"v": 2})
+        restored = JSONFileBackend(root_dir=str(root))
+        assert restored.list_namespaces("id1") == ["ns.a", "ns.b"]
+        assert restored.load("id1", "ns.b") == {"v": 2}
+        # Concurrent-style overlapping saves to distinct namespaces
+        backend.save("id1", "ns.a", {"v": 3})
+        backend.save("id1", "ns.c", {"v": 4})
+        assert set(restored.list_namespaces("id1")) == {"ns.a", "ns.b", "ns.c"}
+        assert restored.load("id1", "ns.a") == {"v": 3}
+
+    def test_process_death_before_replace_preserves_previous_commit(self, tmp_path):
+        import subprocess
+        import sys
+        import textwrap
+
+        from runtime.persistence import JSONFileBackend
+
+        backend = JSONFileBackend(str(tmp_path))
+        backend.save("fixture", "work", {"attempt": 1})
+        setup = (
+            "import os, sys\nfrom runtime.persistence import JSONFileBackend\n"
+            "backend = JSONFileBackend(sys.argv[1])\n"
+        )
+        def run(code):
+            return subprocess.run(
+                [sys.executable, "-c", setup + textwrap.dedent(code), str(tmp_path)],
+                cwd=Path(__file__).resolve().parents[1], timeout=30,
+            ).returncode
+
+        assert run("""
+            os.replace = lambda *args: os._exit(71)
+            backend.save("fixture", "work", {"attempt": 2})
+        """) == 71
+        assert run("""
+            assert backend.list_namespaces("fixture") == ["work"]
+            assert backend.load("fixture", "work") == {"attempt": 1}
+            backend.save("fixture", "work", {"attempt": 3})
+        """) == 0
+        assert backend.load("fixture", "work") == {"attempt": 3}
+
+    def test_concurrent_saves_do_not_lose_sibling_namespaces(self, tmp_path: Path):
+        import threading
+
+        from runtime.persistence import JSONFileBackend
+
+        backend = JSONFileBackend(root_dir=str(tmp_path / "store"))
+        errors: list[BaseException] = []
+
+        def writer(idx: int) -> None:
+            try:
+                backend.save("id1", f"ns.{idx}", {"n": idx})
+            except BaseException as exc:  # noqa: BLE001 - collect for assertion
+                errors.append(exc)
+
+        threads = [threading.Thread(target=writer, args=(i,)) for i in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert errors == []
+        listed = backend.list_namespaces("id1")
+        assert listed == [f"ns.{i}" for i in range(8)]
+        for i in range(8):
+            assert backend.load("id1", f"ns.{i}") == {"n": i}

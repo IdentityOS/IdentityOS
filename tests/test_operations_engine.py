@@ -975,140 +975,24 @@ class TestGitHubContactSource:
         assert src.search(Need(category="funding", description="find sponsors")) == []
 
 
-# ── principal-directed outreach executor ──────────────────────────────
 
-
-class _OutreachAdapter:
-    model = "outreach-test"
-
-    def generate(self, context, user_input, identity, **kwargs):
-        return ("Subject: Join us\nHi there, I am Aster. Welcome aboard.")
-
-
-def _principal_engine(tmp_path, body_text, adapter=None):
-    from core.capabilities.email.backends import FileMailboxBackend, MailboxTransport
-    from core.operations import ControlState
-    from core.operations.principal import submit_principal_message
-    from core.operations.principal import CommandClass
-
-    storage = InMemoryBackend()
-    backend = FileMailboxBackend(tmp_path / "mailbox", mailbox="aster")
-    transport = MailboxTransport(backend)
-    engine, _ = _engine(tmp_path, storage=storage, controls=ControlState(outbound_mode="autonomous"))
-    engine._transport = transport
-    engine.monitor.transport = transport
-    if adapter is not None:
-        engine._adapter = adapter
-    msg = submit_principal_message(engine.store, body_text)
-    return engine, backend, msg
-
-
-class TestPrincipalOutreachExecutor:
-    def test_executes_email_instruction_with_attachment(self, tmp_path):
-        from core.operations.models import RelationshipStatus, MessageStatus
-
-        contract = tmp_path / "contract.pdf"
-        contract.write_bytes(b"%PDF-1.4 test")
-        body_text = (
-            "Contact sabrina@example.org and invite her to join IdentityOS as a "
-            "contributor. Attach /tmp/does-not-exist.pdf and "
-            f"{contract} with the terms. Tell her I personally want her on board."
-        )
-        engine, backend, msg = _principal_engine(tmp_path, body_text, _OutreachAdapter())
-
-        now = datetime.now(timezone.utc)
-        outcome = engine._execute_principal_outreach(
-            engine.store.get_message(msg.id), now)
-
-        assert outcome is not None
-        rel = engine.store.find_relationship_by_email("sabrina@example.org")
-        assert rel is not None, "a real recipient record is created"
-        assert rel.status is RelationshipStatus.OUTREACH_SENT
-        outbox = backend.outbox()
-        assert len(outbox) == 1
-        assert outbox[0]["to"] == "sabrina@example.org"
-        assert outbox[0]["attachments"] == [{"filename": "contract.pdf", "path": "contract.pdf"}], \
-            "only real files attach; missing paths are skipped"
-
-    def test_never_invents_recipient_without_address(self, tmp_path):
-        body_text = "Contact the new contributor and invite her to join IdentityOS."
-        engine, backend, msg = _principal_engine(tmp_path, body_text, _OutreachAdapter())
-        outcome = engine._execute_principal_outreach(
-            engine.store.get_message(msg.id), datetime.now(timezone.utc))
-        assert outcome is None, "no explicit address means no invented recipient"
-        assert backend.outbox() == []
-
-    def test_missing_attachment_still_sends_without_it(self, tmp_path):
-        body_text = (
-            "Contact hire@example.org and email her the invite. "
-            "Attach /tmp/definitely-missing.pdf with the contract."
-        )
-        engine, backend, msg = _principal_engine(tmp_path, body_text, _OutreachAdapter())
-        outcome = engine._execute_principal_outreach(
-            engine.store.get_message(msg.id), datetime.now(timezone.utc))
-        assert outcome is not None
-        outbox = backend.outbox()
-        assert len(outbox) == 1
-        assert outbox[0]["attachments"] == [], "a missing file never blocks the send"
-
-    def test_generation_unavailable_defers_not_fakes(self, tmp_path):
-        class _NoAdapter:
-            model = "none"
-            def generate(self, *a, **k):
-                return None
-
-        body_text = "Contact hire@example.org and email her the invite."
-        engine, backend, msg = _principal_engine(tmp_path, body_text, _NoAdapter())
-        outcome = engine._execute_principal_outreach(
-            engine.store.get_message(msg.id), datetime.now(timezone.utc))
-        assert outcome is not None
-        assert outcome["outcome"] != "completed"
-        assert backend.outbox() == [], "no fabricated email when the model is down"
-
-
-# ── control locks ───────────────────────────────────────────────────────
-
-
-class TestControlLocks:
-    def test_lock_prevents_override(self, tmp_path):
-        engine, _ = _engine(tmp_path)
-        engine.override(max_cold_outreach_per_day=3)
-        engine.lock_controls("max_cold_outreach_per_day")
-
-        with pytest.raises(ValueError, match="locked"):
-            engine.override(max_cold_outreach_per_day=1)
-
-        assert engine.store.controls().max_cold_outreach_per_day == 3, \
-            "a locked setting survives overrides"
-
-    def test_lock_persists_across_restart(self, tmp_path):
-        from runtime.persistence import JSONFileBackend
-
-        store_dir = str(tmp_path / "store")
-        storage = JSONFileBackend(root_dir=store_dir)
-        engine, _ = _engine(tmp_path, storage=storage)
-        engine.override(max_cold_outreach_per_day=3)
-        engine.lock_controls("max_cold_outreach_per_day")
-
-        # Fresh engine over the same backend = restart. Built directly so the
-        # harness's set_controls (which would wipe the persisted state) does
-        # not run: the constructor loads what was persisted.
-        engine2 = OperationsEngine(
-            JSONFileBackend(root_dir=store_dir),
-            OperatorConfig(
-                identity_id="aster",
-                project_root=str(_project(tmp_path)),
-                required_skills=["web.fetch"],
-            ),
-        )
-        with pytest.raises(ValueError, match="locked"):
-            engine2.override(max_cold_outreach_per_day=1)
-        assert engine2.store.controls().max_cold_outreach_per_day == 3
-
-    def test_locking_is_idempotent_and_provenance_recorded(self, tmp_path):
-        engine, _ = _engine(tmp_path)
-        engine.lock_controls("max_cold_outreach_per_day")
-        engine.lock_controls("max_cold_outreach_per_day")
-        assert engine.store.controls().locked_keys == ["max_cold_outreach_per_day"]
-        entries = [p for p in engine.store.list_provenance() if p.action == "lock_controls"]
-        assert len(entries) == 2
+def test_unreachable_high_ranked_candidates_do_not_starve_reachable_outreach(tmp_path):
+    engine,backend=_engine(tmp_path)
+    engine.config.max_outreach_per_tick=1
+    engine.discoverer.sources=[StaticCandidateSource([
+        _candidate(target_name='No published email',contact_email='initial@example.org',confidence=1.0),
+        _candidate(target_name='Reachable collaborator',contact_email='reachable@example.org',confidence=0.5),
+    ])]
+    engine.tick(act=False,monitor=False,follow_ups=False)
+    for opportunity in engine.store.list_opportunities():
+        opportunity.status=OpportunityStatus.QUALIFIED
+        unavailable=opportunity.target_name=='No published email'
+        if unavailable:opportunity.contact_email=''
+        engine.store.update_opportunity(opportunity)
+        evaluation=engine.store.get_evaluation(opportunity.id)
+        evaluation.factors={"fixture":1.0 if unavailable else 0.6}
+        engine.store.save_evaluation(evaluation)
+    report=engine.tick(observe=False,detect_needs=False,discover=False,evaluate=False,monitor=False,follow_ups=False)
+    assert len(report.outreach_sent)==1
+    assert engine.store.list_relationships()[0].email=='reachable@example.org'
+    assert len(backend.outbox())==1

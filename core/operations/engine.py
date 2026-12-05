@@ -17,6 +17,7 @@ conversations, no in-memory-only progress.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import threading
@@ -309,6 +310,33 @@ class OperationsEngine:
 
     # ── the loop ──────────────────────────────────────────────────────
 
+    def _advance_due_work(self) -> dict[str, Any]:
+        """Run due durable principal work from the ordinary operator loop."""
+        try:
+            executive = self._executive()
+            executive._ctx(self.config.identity_id, runtime=self)
+            summary = executive.process_ready(self.config.identity_id, max_steps=50)
+            # A principal task that failed after dispatch must be surfaced, not
+            # silently buried in the ledger. notify_principal dedupes by task.
+            for task_id in list(summary.get("failed") or []):
+                try:
+                    task = executive.require(self.config.identity_id, task_id)
+                except Exception:
+                    continue
+                if not (task.context or {}).get("work_kind"):
+                    continue
+                self.notify_principal(
+                    summary=(
+                        f"Principal task failed: {task.goal}. "
+                        f"{task.error or 'No failure reason was recorded.'}"
+                    ),
+                    refs={"task_id": task_id, "kind": "work_failure"},
+                )
+            return summary
+        except Exception as exc:
+            logger.warning("durable work advance failed: %s", type(exc).__name__)
+            return {"advanced": 0, "error": type(exc).__name__}
+
     def tick(
         self,
         now: Optional[datetime] = None,
@@ -423,6 +451,7 @@ class OperationsEngine:
         # before follow-ups can act on it. The persisted report therefore
         # describes the final state Aster actually established this cycle.
         report.maintenance = self._phase_maintenance(now)
+        self._advance_due_work()
         if follow_ups:
             report.follow_ups_sent, follow_skips = self._phase_follow_ups(now)
             report.skipped.extend(follow_skips)
@@ -840,8 +869,11 @@ class OperationsEngine:
             o for o in self.store.list_opportunities(status=OpportunityStatus.QUALIFIED)
         ]
         qualified.sort(
+            # A missing transport address must not occupy the bounded send
+            # slots forever and starve reachable lower-ranked opportunities.
             key=lambda o: (
-                self.store.get_evaluation(o.id).score if self.store.get_evaluation(o.id) else 0.0
+                bool(o.contact_email),
+                self.store.get_evaluation(o.id).score if self.store.get_evaluation(o.id) else 0.0,
             ),
             reverse=True,
         )
@@ -1304,6 +1336,9 @@ class OperationsEngine:
         if self.store.controls().paused:
             report.skipped.append({"reason": "paused"})
             return {"ok": False, "reason": "paused", "replies": []}
+        # Due reminders and scheduled sends share this cheap, frequent loop so
+        # they run on time without waiting for the slow discovery cycle.
+        self._advance_due_work()
         self._ensure_project_context()
         try:
             results, replies, skips = self._phase_monitor()
@@ -1408,6 +1443,11 @@ class OperationsEngine:
         skips = []
         for item in incoming:
             external_id = str(item.get("external_id", "") or item.get("id", ""))
+            # Registered inbox watches are matched against the message that was
+            # actually fetched, before any reply policy runs. Firing is durable
+            # and idempotent, so a re-fetch cannot notify twice.
+            if external_id:
+                self._fire_email_triggers(item)
             if external_id:
                 existing = self.store.find_message_by_external_id(external_id)
                 if existing is not None and message_answered(self.store, existing):
@@ -1458,6 +1498,7 @@ class OperationsEngine:
                 principal_domains=list(self.store.controls().principal_domains or []),
                 job=job,
                 worker_id=self._worker_id(),
+                attachments=list(item.get("attachments") or []),
             )
             self._settle_email_job(job, result)
             results.append(result)
@@ -1528,6 +1569,7 @@ class OperationsEngine:
                     in_reply_to=str(item.get("in_reply_to", "")),
                     references=list(item.get("references") or []),
                     raw_body=str(item.get("raw_body", body_text)),
+                    attachments=list(item.get("attachments") or []),
                 )
 
         # Retry previously deferred mail FIRST so a message failed earlier
@@ -1661,6 +1703,19 @@ class OperationsEngine:
         # Control-plane actions land on needs (blocker force-retry); reload so
         # the long-lived operator's cache sees them.
         self.store.refresh_needs()
+        # A turn interrupted by a process death is left PROCESSING and would
+        # never be retried. Repair that before scanning for pending work so
+        # every accepted principal message reaches a terminal state.
+        from .principal import recover_interrupted_principal_messages
+
+        for recovered in recover_interrupted_principal_messages(self.store, now=now):
+            self._provenance(
+                ProvenancePhase.PRINCIPAL,
+                f"principal message interrupted processing recovered: {recovered['action']}",
+                action="principal.recover",
+                result=f"age={recovered['age_seconds']}s response={recovered['response_id']}",
+                refs={"message_id": recovered["message_id"]},
+            )
         pending = pending_principal_messages(self.store)
         if not pending:
             return outcomes
@@ -1693,6 +1748,13 @@ class OperationsEngine:
             if gate is not None:
                 return gate
 
+        # Execution-first: an actionable instruction becomes durable work with
+        # persisted task/trigger ids and real capability receipts. Conversational
+        # turns and unsupported phrasing fall through to normal reasoning.
+        work_outcome = self._try_principal_work(inbound, command)
+        if work_outcome is not None:
+            return work_outcome
+
         from core.self_knowledge import needs_grounding
         if self._adapter is None and not needs_grounding(inbound.body):
             return self._settle_principal(
@@ -1700,13 +1762,68 @@ class OperationsEngine:
                 reason="no model runtime configured; substantive replies require a working model",
                 notify=False,
             )
-        response_text, generation = self._generate_principal_response(inbound, command)
+
+        # Model-directed capability access.  The session offers only the
+        # identity's authorized, effect-bounded catalog and records a durable
+        # receipt for every call before the next model round.  When the
+        # registry cannot enumerate tools (or has none), fall back to the
+        # single-purpose web.fetch path that predates generic tools.
+        tools = None
+        try:
+            from .principal_tools import PrincipalToolSession
+
+            tools = PrincipalToolSession.build(
+                self._capability_registry, self.config.identity_id, inbound,
+                self.store, self._provenance, query=inbound.body or "",
+            )
+        except Exception as exc:
+            logger.warning("principal tool session unavailable: %s", type(exc).__name__)
+            tools = None
+        if tools is not None and not tools.has_tools:
+            tools = None
+        fetch = None if tools is not None else self._principal_web_fetch(inbound)
+        if fetch is not None and fetch.get("status") in ("denied", "failed"):
+            status = (MessageStatus.PERMISSION_REQUIRED
+                      if fetch.get("status") == "denied" else MessageStatus.FAILED)
+            return self._settle_principal_runtime_reply(
+                inbound, command,
+                text=str(fetch.get("reply") or "The requested action was not executed."),
+                status=status,
+                reason=str(fetch.get("reason") or fetch.get("status")),
+                action=("principal.fetch_blocked" if status is MessageStatus.PERMISSION_REQUIRED
+                        else "principal.fetch_failed"),
+            )
+        response_text, generation = self._generate_principal_response(
+            inbound, command,
+            fetch=fetch if fetch and fetch.get("status") == "ok" else None,
+            tools=tools,
+        )
         if response_text is None:
             return self._settle_principal(
                 inbound, MessageStatus.DEFERRED,
                 reason=generation.get("detail", "model unavailable; will retry on a later tick"),
                 notify=False,
             )
+        # A model failure is not evidence that an action happened. When the
+        # instruction asks for execution/communication and the only text is a
+        # grounded fallback or an explicit "no execution" notice, keep the
+        # message pending instead of marking the instruction completed.
+        if command in (CommandClass.EXECUTE, CommandClass.COMMUNICATE):
+            mode = str(generation.get("mode") or "")
+            if mode == "runtime_no_execution":
+                return self._settle_principal(
+                    inbound, MessageStatus.DEFERRED,
+                    reason="the instruction requires execution but no capability was "
+                           "invoked; not completed",
+                    notify=False,
+                )
+            if mode == "runtime_grounded_fallback" and generation.get("failure"):
+                return self._settle_principal(
+                    inbound, MessageStatus.DEFERRED,
+                    reason=f"model unavailable ({generation.get('failure')}); the "
+                           "instruction requires execution and was not completed",
+                    notify=False,
+                )
         relationship = self.store.get_relationship(inbound.relationship_id)
         response = Message(
             relationship_id=inbound.relationship_id,
@@ -1721,7 +1838,7 @@ class OperationsEngine:
             authorization="principal:response",
             generation=generation,
         )
-        self.store.append_message(response)
+        response = self.store.append_message(response)
         if relationship is not None:
             relationship.message_ids.append(response.id)
             relationship.last_outbound_at = response.sent_at
@@ -1741,6 +1858,393 @@ class OperationsEngine:
         return self._settle_principal(
             inbound, MessageStatus.COMPLETED,
             reason=f"responded ({command.value})",
+            response_id=response.id,
+            notify=False,
+        )
+
+    def _executive(self) -> Any:
+        """Return the durable Executive bound to this operator's storage.
+
+        The operator service historically did not construct an Executive, so
+        principal work had nowhere durable to live. Reuse an existing provider
+        when this process already has one; otherwise create and register one.
+        """
+        from core.executive.engine import (
+            ExecutiveRuntime,
+            get_executive_for,
+            register_executive,
+        )
+
+        executive = get_executive_for(self.storage)
+        if executive is None:
+            executive = ExecutiveRuntime(
+                storage=self.storage,
+                capability_registry=self._capability_registry,
+            )
+            register_executive(executive)
+        try:
+            executive._ctx(self.config.identity_id, runtime=self)
+        except Exception:
+            pass
+        return executive
+
+    def notify_principal(
+        self,
+        *,
+        summary: str,
+        refs: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """Persist a principal-visible notification exactly once per task."""
+        refs = dict(refs or {})
+        task_id = str(refs.get("task_id") or "")
+        if task_id:
+            for entry in self.store.list_notifications():
+                if entry.refs.get("task_id") == task_id and entry.summary == summary:
+                    return {"delivered": True, "message_id": entry.id, "deduped": True}
+        entry = self.store.append_notification(NotificationEntry(
+            kind="principal_notification",
+            summary=summary,
+            refs=refs,
+        ))
+        self._provenance(
+            ProvenancePhase.PRINCIPAL,
+            "principal notification persisted",
+            action="principal.notify",
+            result=summary[:200],
+            refs={"notification_id": entry.id, **refs},
+        )
+        return {"delivered": True, "message_id": entry.id}
+
+    def _try_principal_work(
+        self, inbound: Message, command: Any
+    ) -> Optional[dict[str, Any]]:
+        """Execute an actionable instruction as durable, receipt-backed work.
+
+        Returns ``None`` when the instruction is conversational or outside the
+        deterministic action families, so normal model reasoning still applies.
+        """
+        from .principal_work import describe_task, identity_timezone, plan
+
+        try:
+            executive = self._executive()
+        except Exception as exc:
+            logger.warning("principal work unavailable: %s", type(exc).__name__)
+            return None
+        tz_name = identity_timezone(
+            str(self.config.metadata.get("timezone") or ""))
+        now = datetime.now(timezone.utc)
+        try:
+            work = plan(
+                inbound.body or "",
+                identity_id=self.config.identity_id,
+                executive=executive,
+                now=now,
+                tz_name=tz_name,
+                thread_id=inbound.thread_id or "",
+                message_id=inbound.id,
+            )
+        except Exception as exc:
+            logger.warning("principal work planning failed: %s", type(exc).__name__)
+            return None
+        if work is None:
+            return None
+
+        task = None
+        if work.cancel_task_id:
+            try:
+                task = executive.cancel_task(
+                    self.config.identity_id, work.cancel_task_id)
+                reply = f"Cancelled task {task.task_id}. It will not run."
+            except Exception as exc:
+                reply = (
+                    f"I could not cancel that task: {type(exc).__name__}. "
+                    "It remains in its persisted state."
+                )
+                return self._settle_principal_work(
+                    inbound, command, reply=reply,
+                    status=MessageStatus.FAILED, task=None,
+                    reason=f"cancel failed: {type(exc).__name__}",
+                )
+        elif work.update_task_id:
+            try:
+                task = executive.require(
+                    self.config.identity_id, work.update_task_id)
+                for key, value in work.updates.items():
+                    if key == "reminder_text":
+                        for step in task.steps:
+                            if step.action == "notify_principal":
+                                step.params = {**dict(step.params or {}),
+                                               "summary": value}
+                        continue
+                    setattr(task, key, value)
+                task.context = {**dict(task.context or {}),
+                                "work_kind": task.context.get("work_kind") or work.kind}
+                task.last_updated = utcnow().isoformat()
+                executive.store.save(task)
+                reply = describe_task(task, tz_name=tz_name)
+            except Exception as exc:
+                reply = (
+                    f"I could not update that task: {type(exc).__name__}. "
+                    "The previous persisted schedule is unchanged."
+                )
+                return self._settle_principal_work(
+                    inbound, command, reply=reply,
+                    status=MessageStatus.FAILED, task=None,
+                    reason=f"update failed: {type(exc).__name__}",
+                )
+        else:
+            task = executive.find_by_idempotency_key(
+                self.config.identity_id, work.idempotency_key)
+            if task is None:
+                task = executive.start_task(
+                    goal=work.goal,
+                    identity_id=self.config.identity_id,
+                    original_request=(inbound.body or "")[:2000],
+                    steps=work.steps,
+                    acceptance=work.acceptance,
+                    origin={
+                        "channel": "principal",
+                        "message_id": inbound.id,
+                        "thread_id": inbound.thread_id or "",
+                        "identity_id": self.config.identity_id,
+                    },
+                    context=work.context,
+                    trigger=work.trigger,
+                    not_before=work.not_before,
+                    idempotency_key=work.idempotency_key,
+                    autostart=False,
+                )
+            executive._ctx(self.config.identity_id, runtime=self)
+            if work.execute_now:
+                executive.process_ready(
+                    self.config.identity_id,
+                    max_steps=max(1, len(task.steps) + 1),
+                    task_ids={task.task_id},
+                )
+                task = executive.require(self.config.identity_id, task.task_id)
+            reply = describe_task(task, tz_name=tz_name)
+
+        status = MessageStatus.COMPLETED
+        if task is not None and getattr(task.status, "value", "") == "failed":
+            status = MessageStatus.FAILED
+            if "permission_required" in str(getattr(task, "error", "") or ""):
+                status = MessageStatus.PERMISSION_REQUIRED
+        return self._settle_principal_work(
+            inbound, command, reply=reply, status=status, task=task,
+            reason=f"principal work {work.kind}",
+        )
+
+    def _settle_principal_work(
+        self,
+        inbound: Message,
+        command: Any,
+        *,
+        reply: str,
+        status: MessageStatus,
+        task: Any,
+        reason: str,
+    ) -> dict[str, Any]:
+        """Persist a runtime-authored work result with its durable task link."""
+        from .principal import CONTROL_CHANNEL
+
+        receipts: list[dict[str, Any]] = []
+        if task is not None:
+            for step in getattr(task, "steps", []):
+                result = getattr(step, "result", {}) or {}
+                receipt = result.get("receipt")
+                if isinstance(receipt, dict):
+                    receipts.append({
+                        "skill": receipt.get("skill"),
+                        "status": "ok" if receipt.get("success") else "failed",
+                        "error": receipt.get("error", ""),
+                    })
+        generation = {
+            "mode": "principal_work",
+            "detail": reason,
+            "task_id": getattr(task, "task_id", ""),
+            "task_status": getattr(getattr(task, "status", None), "value", ""),
+            "capability_receipts": receipts,
+        }
+        response = Message(
+            relationship_id=inbound.relationship_id,
+            direction=MessageDirection.OUTBOUND,
+            channel=CONTROL_CHANNEL,
+            subject="",
+            body=reply,
+            sent_at=utcnow().isoformat(),
+            thread_id=inbound.thread_id or "principal",
+            in_reply_to=inbound.id,
+            status=MessageStatus.SENT,
+            authorization="principal:durable-work",
+            generation=generation,
+        )
+        response = self.store.append_message(response)
+        relationship = self.store.get_relationship(inbound.relationship_id)
+        if relationship is not None:
+            relationship.message_ids.append(response.id)
+            relationship.last_outbound_at = response.sent_at
+            relationship.next_action = "awaiting principal message"
+            self.store.update_relationship(relationship)
+        self._provenance(
+            ProvenancePhase.PRINCIPAL,
+            "principal instruction executed as durable work",
+            action="principal.work",
+            result=f"{reason} status={generation['task_status']}",
+            refs={
+                "message_id": inbound.id,
+                "response_id": response.id,
+                "task_id": generation["task_id"],
+            },
+        )
+        settle = self._settle_principal(
+            inbound, status, reason=reason,
+            response_id=response.id, notify=False,
+        )
+        settle["task_id"] = generation["task_id"]
+        return settle
+
+    def _fire_email_triggers(self, item: dict[str, Any]) -> list[str]:
+        """Fire durable inbox watches for an actually-fetched inbound message."""
+        from core.executive.engine import get_executive_for
+
+        executive = get_executive_for(self.storage)
+        if executive is None:
+            return []
+        event = {
+            "type": "email",
+            "sender": str(item.get("from", item.get("sender_email", "")) or ""),
+            "subject": str(item.get("subject", "") or ""),
+            "body": str(item.get("body", item.get("text", "")) or "")[:2000],
+            "external_id": str(item.get("external_id", "") or item.get("id", "")),
+            "received_at": str(item.get("received_at", "") or ""),
+        }
+        try:
+            tasks = executive.fire_triggers(self.config.identity_id, event)
+        except Exception as exc:
+            logger.warning("email trigger firing failed: %s", type(exc).__name__)
+            return []
+        fired: list[str] = []
+        for task in tasks:
+            try:
+                executive._ctx(self.config.identity_id, runtime=self)
+                executive.process_ready(
+                    self.config.identity_id,
+                    max_steps=max(1, len(task.steps) + 1),
+                    task_ids={task.task_id},
+                )
+                fresh = executive.require(self.config.identity_id, task.task_id)
+                self._provenance(
+                    ProvenancePhase.PRINCIPAL,
+                    "inbox watch fired from observed inbound mail",
+                    action="principal.trigger",
+                    result=f"task={task.task_id} status={fresh.status.value}",
+                    refs={"task_id": task.task_id,
+                          "external_id": event["external_id"]},
+                )
+                fired.append(task.task_id)
+            except Exception as exc:
+                logger.warning(
+                    "fired trigger task %s could not execute: %s",
+                    task.task_id, type(exc).__name__)
+        return fired
+
+    def _principal_web_fetch(self, inbound: Message) -> dict[str, Any]:
+        """Run at most one runtime-authorized web.fetch for a principal message.
+
+        The receipt and the verified excerpt are persisted on the inbound
+        message before model generation. A deferred model retry reuses that
+        evidence instead of performing the capability a second time.
+        """
+        generation = dict(inbound.generation or {})
+        prior = generation.get("capability_receipts") or []
+        if prior:
+            return {
+                "status": "ok",
+                "url": str((prior[0] or {}).get("url", "")),
+                "receipt": prior[0],
+                "verified_text": str(generation.get("capability_evidence_text") or ""),
+                "reused": True,
+            }
+        from .principal_fetch import fetch_for_principal
+
+        outcome = fetch_for_principal(
+            self._capability_registry, self.config.identity_id, inbound.body or "")
+        if outcome.get("status") != "ok":
+            return outcome
+        receipt = outcome["receipt"]
+        generation["capability_receipts"] = [receipt]
+        generation["capability_evidence_text"] = outcome.get("verified_text", "")
+        inbound.generation = generation
+        self.store.update_message(inbound)
+        self._provenance(
+            ProvenancePhase.OBSERVE,
+            "executed authorized web.fetch for principal",
+            action="capability.web.fetch",
+            result=(
+                f"{receipt.get('url', '')} http={receipt.get('http_status', '')} "
+                f"title={receipt.get('title', '') or '(none)'} "
+                f"sha256={str(receipt.get('sha256', ''))[:16]}..."
+            ),
+            refs={
+                "message_id": inbound.id,
+                "url": receipt.get("url", ""),
+                "sha256": receipt.get("sha256", ""),
+                "skill": receipt.get("skill", ""),
+            },
+        )
+        return outcome
+
+    def _settle_principal_runtime_reply(
+        self,
+        inbound: Message,
+        command: Any,
+        *,
+        text: str,
+        status: MessageStatus,
+        reason: str,
+        action: str,
+    ) -> dict[str, Any]:
+        """Persist an explicit runtime-generated denial or failure reply.
+
+        Used when the runtime refuses or cannot complete an action. The reply
+        states the actual outcome; it never claims a capability succeeded.
+        """
+        from .principal import CONTROL_CHANNEL
+
+        response = Message(
+            relationship_id=inbound.relationship_id,
+            direction=MessageDirection.OUTBOUND,
+            channel=CONTROL_CHANNEL,
+            subject="",
+            body=text,
+            sent_at=utcnow().isoformat(),
+            thread_id=inbound.thread_id or "principal",
+            in_reply_to=inbound.id,
+            status=MessageStatus.SENT,
+            authorization="principal:runtime-outcome",
+            generation={
+                "mode": "runtime_policy_outcome",
+                "detail": reason,
+                "capability_receipts": [],
+            },
+        )
+        response = self.store.append_message(response)
+        relationship = self.store.get_relationship(inbound.relationship_id)
+        if relationship is not None:
+            relationship.message_ids.append(response.id)
+            relationship.last_outbound_at = response.sent_at
+            relationship.next_action = "awaiting principal message"
+            self.store.update_relationship(relationship)
+        self._provenance(
+            ProvenancePhase.PRINCIPAL,
+            "principal action not executed; explicit outcome recorded",
+            action=action,
+            result=reason[:200],
+            refs={"message_id": inbound.id, "response_id": response.id},
+        )
+        return self._settle_principal(
+            inbound, status,
+            reason=reason,
             response_id=response.id,
             notify=False,
         )
@@ -1789,6 +2293,12 @@ class OperationsEngine:
             if re.search(r"\bresume\b", lowered) and "operator" in lowered:
                 self.resume(note="principal instruction via Aster Control")
                 return None
+            # A deterministic, receipt-backed plan runs through the durable
+            # Executive; it is a real executor, so the gate must not defer the
+            # instruction as unexecutable.
+            work_outcome = self._try_principal_work(inbound, command)
+            if work_outcome is not None:
+                return work_outcome
             # Outreach instructions name a recipient and ask for contact. The
             # executor below is the safe mechanism for that: policy already
             # gated this instruction, the voice gate still applies at the
@@ -1829,6 +2339,26 @@ class OperationsEngine:
         recipient = next((a for a in addresses if not a.lower().endswith("@identityos")), None)
         if recipient is None:
             return None
+        # Principal-directed email is bounded by an explicit recipient
+        # allowlist. No allowlist means no principal-channel send, never an
+        # unrestricted one; the same rule governs the generic tool gateway.
+        from .principal_tools import email_recipient_allowlist
+        from .principal import CommandClass
+
+        allowed_recipients = email_recipient_allowlist()
+        if not allowed_recipients or recipient.lower() not in allowed_recipients:
+            return self._settle_principal_runtime_reply(
+                inbound, CommandClass.EXECUTE,
+                text=(
+                    f"Email not sent: {recipient} is outside the principal email "
+                    "allowlist. No message was transmitted. Configure "
+                    "ASTER_PRINCIPAL_EMAIL_RECIPIENTS (or ASTER_TEST_RECIPIENT) "
+                    "to authorize this recipient."
+                ),
+                status=MessageStatus.PERMISSION_REQUIRED,
+                reason="principal email recipient is not allowlisted",
+                action="principal.email_blocked",
+            )
         # Attachment: an explicit filesystem path in the instruction. A missing
         # file never blocks the send, and the compose prompt names only what
         # actually attaches so no claim is fabricated.
@@ -1977,7 +2507,9 @@ class OperationsEngine:
         return subject or "A personal invitation from IdentityOS", body
 
     def _generate_principal_response(
-        self, inbound: Message, command: CommandClass
+        self, inbound: Message, command: CommandClass,
+        fetch: Optional[dict[str, Any]] = None,
+        tools: Any = None,
     ) -> tuple[Optional[str], dict[str, Any]]:
         from .principal import build_principal_context, thread_messages
 
@@ -1994,7 +2526,15 @@ class OperationsEngine:
                 )
             except Exception:
                 presence_summary = ""
-        history = thread_messages(self.store, limit=10)
+        # Only completed exchanges are conversation context. An inbound turn
+        # that has not been answered yet is a *pending instruction*, and small
+        # models were answering it from history instead of the current message.
+        from .principal import completed_history
+
+        history = completed_history(
+            thread_messages(self.store, limit=20),
+            current_id=inbound.id, limit=10,
+        )
         try:
             from .principal_knowledge import load_profile, principal_context_lines
 
@@ -2002,15 +2542,48 @@ class OperationsEngine:
                 load_profile(self.storage, self.config.identity_id))
         except Exception:
             principal_lines = []
+        try:
+            from .principal import durable_state_lines
+
+            verified_state_lines = durable_state_lines(self.store)
+        except Exception:
+            verified_state_lines = []
         context, user_input = build_principal_context(
             identity_name=self.config.sender_name or "Aster",
             objective=self.config.purpose,
             history=history,
             command=command,
+            instruction=inbound.body or "",
             presence_summary=presence_summary,
             principal_lines=principal_lines,
+            verified_state_lines=verified_state_lines,
         )
-        from core.self_knowledge import SelfKnowledge, needs_grounding, grounding_context, guard_response
+        if self.config.identity_context:
+            context += "\n\n" + self.config.identity_context
+        if fetch and fetch.get("status") == "ok":
+            from .principal_fetch import format_evidence_block
+
+            context += "\n\n" + format_evidence_block(
+                fetch.get("receipt") or {}, str(fetch.get("verified_text") or ""))
+        if tools is not None and getattr(tools, "has_tools", False):
+            context += (
+                "\n\n## Authorized capability tools\n"
+                "You may call the offered tools. The runtime validates authorization, "
+                "executes them, and returns observed output. Read the actual output "
+                "before answering. Do not claim any action that is not shown in a "
+                "tool result or in the runtime execution ledger. If a tool returns "
+                "permission_required, state exactly what approval is missing and do "
+                "not retry it. For multi-step work, call the first tool, read its "
+                "result, then call the next. Use identity__execute with a dotted "
+                "skill name when the exact skill is not offered as its own tool. "
+                "If the instruction names a URL, or asks you to read mail or search "
+                "the web, you MUST call a tool and answer only from its observed "
+                "result; never answer those from conversation history."
+            )
+            ledger = tools.evidence_block()
+            if ledger:
+                context += "\n\n" + ledger
+        from core.self_knowledge import SelfKnowledge, needs_grounding, grounding_sections, grounding_context, guard_response
         reader = SelfKnowledge(self.storage, self.config.identity_id,
                                scrub=self._secret_store.scrub if self._secret_store else None)
         snapshot = reader.snapshot() if needs_grounding(inbound.body) else None
@@ -2018,15 +2591,35 @@ class OperationsEngine:
             context += grounding_context(snapshot)
         from .voice import repair_outbound, style_constraint_prompt, validate_outbound
 
-        def _attempt(extra_constraint: str = "") -> tuple[str, dict[str, Any], bool]:
+        def _attempt(extra_constraint: str = "", *, force_tool: bool = False) -> tuple[str, dict[str, Any], bool]:
             """One generation attempt. Returns (text, metadata, snapshot_used)."""
-            try:
+            import time as _time
+
+            started = _time.monotonic()
+            generate_kwargs: dict[str, Any] = {}
+            # Principal replies are conversational: a bounded completion keeps
+            # provider token reservations (input + max_tokens) inside the
+            # per-minute budget that small free tiers enforce.
+            generate_kwargs["max_tokens"] = 700
+            if tools is not None and getattr(tools, "has_tools", False):
+                generate_kwargs["tools"] = tools.definitions
+                generate_kwargs["execute_tool"] = tools.execute
+                generate_kwargs["tool_choice"] = "required" if force_tool else "auto"
+            elif snapshot is not None:
                 from adapters.contracts import options
+
+                generate_kwargs.update(options(self._adapter, snapshot))
+            try:
                 self.progress.resources["model_calls"] = self.progress.resources.get("model_calls",0)+1
                 attempt_text = self._adapter.generate(
                     context, user_input + extra_constraint, self._identity,
-                    **(options(self._adapter, snapshot) if snapshot else {}))
+                    **generate_kwargs)
             except Exception as exc:
+                logger.warning(
+                    "principal model call failed: %s prompt_chars=%d tool_chars=%d",
+                    type(exc).__name__, len(context) + len(user_input),
+                    len(json.dumps(generate_kwargs.get("tools") or [])),
+                )
                 if snapshot is None:
                     return "", {"mode": "unavailable",
                                 "detail": f"model call failed: {type(exc).__name__}"}, False
@@ -2039,6 +2632,17 @@ class OperationsEngine:
             if not attempt_text and snapshot is None:
                 return "", {"mode": "unavailable", "detail": "model returned an empty response"}, False
             attempt_metadata = self._generation_metadata()
+            attempt_metadata["latency_ms"] = round((_time.monotonic() - started) * 1000, 1)
+            # Provider quota is usually charged per prompt token. Recording the
+            # actual prompt size makes "rate limited" diagnosable instead of
+            # guessed, and catches context growth before it breaks a run.
+            attempt_metadata["prompt_chars"] = len(context) + len(user_input)
+            if tools is not None:
+                attempt_metadata["tool_calls"] = len(getattr(tools, "receipts", []))
+                if getattr(tools, "receipts", None):
+                    attempt_metadata["capability_receipts"] = [
+                        tools._compact(item) for item in tools.receipts
+                    ]
             if snapshot is not None:
                 attempt_text, grounding = guard_response(attempt_text, snapshot, current=reader.snapshot())
                 attempt_metadata['grounding'] = grounding
@@ -2047,25 +2651,90 @@ class OperationsEngine:
             return attempt_text, attempt_metadata, snapshot is not None
 
         text, metadata, _ = _attempt()
+        if tools is not None and getattr(tools, "has_tools", False):
+            from .principal_tools import requires_runtime_evidence
+
+            if requires_runtime_evidence(inbound.body or "") and not getattr(tools, "receipts", None):
+                # The model answered an external-evidence request without
+                # calling a tool. Force exactly one tool round, then refuse to
+                # let an unobserved answer stand.
+                retry_text, retry_metadata, _ = _attempt(
+                    "\n\nYou must call the supplied tool now. Do not answer from "
+                    "memory or prior conversation. Use the tool result verbatim.",
+                    force_tool=True,
+                )
+                if getattr(tools, "receipts", None):
+                    text, metadata = retry_text, retry_metadata
+            if requires_runtime_evidence(inbound.body or "") and not getattr(tools, "receipts", None):
+                text = (
+                    "I did not execute the requested capability, so I have no "
+                    "verified result to report. No fetch, search, or mailbox read "
+                    "occurred for this message."
+                )
+                metadata = {
+                    "mode": "runtime_no_execution",
+                    "detail": "no capability receipt after a forced tool round",
+                    "adapter": "",
+                    "model": "",
+                }
+        if text and tools is not None:
+            text = tools.scrub_unbacked_claims(text)
         if text and not validate_outbound(text).ok:
             repaired, clean = repair_outbound(text)
             if clean:
-                return repaired, metadata
+                return self._finalize_principal_response(repaired, metadata, fetch, tools)
             # Bounded single regeneration with the identity constraint made
             # explicit. If still dirty, defer rather than ship U+2014.
             retry_text, retry_metadata, _ = _attempt(
                 "\n\nReminder of a hard identity rule for this reply: "
                 + style_constraint_prompt())
+            if retry_text and tools is not None:
+                retry_text = tools.scrub_unbacked_claims(retry_text)
             if retry_text and validate_outbound(retry_text).ok:
-                return retry_text, retry_metadata
+                return self._finalize_principal_response(retry_text, retry_metadata, fetch, tools)
             repaired_retry, retry_clean = repair_outbound(retry_text)
             if retry_text and retry_clean:
-                return repaired_retry, retry_metadata
+                return self._finalize_principal_response(repaired_retry, retry_metadata, fetch, tools)
             return None, {"mode": "unavailable",
                           "detail": "response violated the no-em-dash invariant after repair and one regeneration"}
         if not text:
             return None, metadata
-        return text, metadata
+        return self._finalize_principal_response(text, metadata, fetch, tools)
+
+    def _finalize_principal_response(
+        self, text: str, metadata: dict[str, Any], fetch: Optional[dict[str, Any]],
+        tools: Any = None,
+    ) -> tuple[str, dict[str, Any]]:
+        """Attach the runtime-observed receipt to a model-generated reply.
+
+        The receipt is deterministic and derived from the actual HTTP
+        response. It is always appended so the principal sees the verified
+        title and digest even if the model omits them. Generic tool calls use
+        the same rule: the observed ledger is attached, never the model's
+        description of it.
+        """
+        enriched = dict(metadata or {})
+        body = (text or "").rstrip()
+        if tools is not None and getattr(tools, "receipts", None):
+            enriched["capability_receipts"] = [
+                tools._compact(item) for item in tools.receipts
+            ]
+            footer = tools.receipt_footer()
+            if footer and "Runtime execution receipts" not in body:
+                body = (body + "\n\n" + footer).strip()
+        if not fetch or fetch.get("status") != "ok":
+            return body, enriched
+        receipt = fetch.get("receipt") or {}
+        if not receipt:
+            return body, enriched
+        from .principal_fetch import format_receipt_footer
+
+        enriched["capability_receipts"] = [receipt]
+        footer = format_receipt_footer(receipt)
+        body = body.rstrip()
+        if "Verified execution receipt" not in body:
+            body = (body + "\n\n" + footer).strip()
+        return body, enriched
 
     def _generation_metadata(self) -> dict[str, Any]:
         # Attribute the provider that ACTUALLY generated. A ChainAdapter
@@ -2426,7 +3095,7 @@ class OperationsEngine:
             "would_send": sum(1 for m in messages if m.status is MessageStatus.WOULD_SEND),
             "budget": self.store.budget().to_dict(),
             "controls": self.store.controls().to_dict(),
-            "provenance_count": len(self.store.list_provenance()),
+            "provenance_count": self.store.provenance_count(),
         }
 
     def provenance(self, limit: int = 50) -> list[dict[str, Any]]:

@@ -20,16 +20,19 @@ from core.executive.models import Evidence, ReplayPolicy, Task, TaskStatus, Task
 from core.executive.state import transition
 
 
-def recover_tasks(store: Any, identity_id: str, policy_resolver: Any = None) -> list[Task]:
+def recover_tasks(store: Any, identity_id: str, policy_resolver: Any = None, *, skip_task_ids=None) -> list[Task]:
     """Reload and repair active tasks so work can continue after interruption."""
+    from core.executive.leases import lease
     recovered: list[Task] = []
-    for task in store.load_all(identity_id):
-        if task.status.value not in ("queued", "running", "blocked"):
-            continue
-        if task.status == TaskStatus.RUNNING:
-            _repair_running(task, policy_resolver)
-        recovered.append(task)
-        store.save(task)  # persist any state repair
+    for prior in store.load_all(identity_id):
+        if prior.task_id in (skip_task_ids or set()):continue
+        with lease(store,identity_id,'task:'+prior.task_id) as owned:
+            if not owned:continue # Another live process owns this step.
+            task=store.load(identity_id,prior.task_id)
+            if task is None or task.status.value not in ('queued','running','blocked'):continue
+            if task.status == TaskStatus.RUNNING:_repair_running(task,policy_resolver)
+            recovered.append(task)
+            store.save(task)
     return recovered
 
 

@@ -847,8 +847,22 @@ def _service_job(task, step, ctx):
         success=job['state'] in {'DELIVERED','COMPLETED'}, data={'job':job['id'],'artifact':job['artifact']})]
 
 
+def _principal_email(task: Task, step: TaskStep, ctx: ExecutionContext) -> tuple[bool, dict, list]:
+    from core.operations.principal_work import execute_email_step
+
+    return execute_email_step(task, step, ctx)
+
+
+def _notify_principal(task: Task, step: TaskStep, ctx: ExecutionContext) -> tuple[bool, dict, list]:
+    from core.operations.principal_work import execute_notify_step
+
+    return execute_notify_step(task, step, ctx)
+
+
 _HANDLERS: dict[str, Any] = {
     "service_job": _service_job,
+    "principal_email": _principal_email,
+    "notify_principal": _notify_principal,
     "registry_search": _registry_search,
     "trust": _trust,
     "dependencies": _dependencies,
@@ -883,6 +897,9 @@ _HANDLERS: dict[str, Any] = {
 # from this set is treated as outcome-unknown after an interrupted attempt.
 _REPLAY_POLICIES: dict[str, ReplayPolicy] = {
     "service_job": ReplayPolicy.RETRY,  # bounded local format, atomic completion
+    "notify_principal": ReplayPolicy.RETRY,  # deduped by task+step key
+    # principal_email is deliberately absent: a send can have an unknown
+    # outcome after interruption, so it must be reconciled, never replayed.
     "registry_search": ReplayPolicy.RETRY,
     "trust": ReplayPolicy.RETRY,
     "dependencies": ReplayPolicy.RETRY,

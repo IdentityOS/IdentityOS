@@ -14,7 +14,10 @@ import enum
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Optional
+
+from core.executive.goal_contract import DriftStatus, GoalContract
 
 
 class TaskStatus(str, enum.Enum):
@@ -98,6 +101,9 @@ class TaskStep:
     action: str
     description: str
     params: dict = field(default_factory=dict)
+    # Stable identifier for data flow and acceptance criteria. ``action``
+    # remains the executor handler name and may repeat across steps.
+    step_id: str = ""
     status: TaskStepStatus = TaskStepStatus.PENDING
     retry_count: int = 0
     max_retries: int = 2
@@ -113,11 +119,19 @@ class TaskStep:
     replay_policy: Optional[ReplayPolicy] = None
     execution_attempts: list = field(default_factory=list)
 
+    # Goal Integrity fields
+    alignment_check_id: Optional[str] = None  # Links to AlignmentCheck
+    expected_outcomes: list = field(default_factory=list)  # ExpectedOutcome list
+    actual_outcomes: list = field(default_factory=list)  # ActualOutcome list
+    drift_status: DriftStatus = DriftStatus.ALIGNED
+    verified_progress_contribution: float = 0.0  # How much this step advanced verified progress
+
     def to_dict(self) -> dict:
         return {
             "action": self.action,
             "description": self.description,
             "params": self.params,
+            "step_id": self.step_id or self.action,
             "status": self.status.value,
             "retry_count": self.retry_count,
             "max_retries": self.max_retries,
@@ -130,6 +144,11 @@ class TaskStep:
             "run_if_key": self.run_if_key,
             "replay_policy": self.replay_policy.value if self.replay_policy else None,
             "execution_attempts": self.execution_attempts,
+            "alignment_check_id": self.alignment_check_id,
+            "expected_outcomes": self.expected_outcomes,
+            "actual_outcomes": self.actual_outcomes,
+            "drift_status": self.drift_status.value,
+            "verified_progress_contribution": self.verified_progress_contribution,
         }
 
     @classmethod
@@ -138,6 +157,7 @@ class TaskStep:
             action=raw.get("action", ""),
             description=raw.get("description", ""),
             params=raw.get("params", {}),
+            step_id=str(raw.get("step_id") or raw.get("action") or ""),
             status=TaskStepStatus(raw.get("status", TaskStepStatus.PENDING.value)),
             retry_count=raw.get("retry_count", 0),
             max_retries=raw.get("max_retries", 2),
@@ -154,6 +174,11 @@ class TaskStep:
                 else None
             ),
             execution_attempts=raw.get("execution_attempts", []),
+            alignment_check_id=raw.get("alignment_check_id"),
+            expected_outcomes=raw.get("expected_outcomes", []),
+            actual_outcomes=raw.get("actual_outcomes", []),
+            drift_status=DriftStatus(raw.get("drift_status", "aligned")),
+            verified_progress_contribution=raw.get("verified_progress_contribution", 0.0),
         )
 
 
@@ -177,9 +202,28 @@ class Task:
     last_updated: str = field(default_factory=lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
     completion_result: Optional[dict] = None
     error: Optional[str] = None
+    # Durable execution contract. These fields are optional for backward
+    # compatibility with existing tasks; principal-directed work always sets
+    # acceptance and origin. Times are Unix seconds in UTC, never naive local
+    # timestamps. ``trigger`` distinguishes registration from execution.
+    acceptance: list[dict] = field(default_factory=list)
+    origin: dict = field(default_factory=dict)
+    context: dict = field(default_factory=dict)
+    trigger: dict = field(default_factory=dict)
+    not_before: Optional[float] = None
+    deadline: Optional[float] = None
+    idempotency_key: str = ""
     # Checkpoint data — set at every step boundary so interruption recovery
     # can resume exactly from the last completed step.
     checkpoint: dict = field(default_factory=dict)
+
+    # Goal Integrity fields
+    contract_id: Optional[str] = None  # Links to GoalContract
+    verified_progress: float = 0.0  # Contract-based verified progress (0.0 to 1.0)
+    drift_status: DriftStatus = DriftStatus.ALIGNED
+    alignment_checks: list = field(default_factory=list)  # AlignmentCheck IDs
+    stagnation_events: list = field(default_factory=list)  # StagnationEvent IDs
+    last_drift_check: Optional[str] = None
 
     # ── Helpers ──────────────────────────────────────────────────────
 
@@ -204,9 +248,11 @@ class Task:
 
     def step_by_id(self, step_id: str) -> Optional[TaskStep]:
         for s in self.steps:
-            if s.action == step_id:
+            if s.step_id == step_id or (not s.step_id and s.action == step_id):
                 return s
-        return None
+        # Legacy plans addressed steps by action. Preserve that lookup only
+        # when the new stable id did not match anything.
+        return next((s for s in self.steps if s.action == step_id), None)
 
     def to_dict(self) -> dict:
         return {
@@ -227,7 +273,20 @@ class Task:
             "last_updated": self.last_updated,
             "completion_result": self.completion_result,
             "error": self.error,
+            "acceptance": list(self.acceptance),
+            "origin": dict(self.origin),
+            "context": dict(self.context),
+            "trigger": dict(self.trigger),
+            "not_before": self.not_before,
+            "deadline": self.deadline,
+            "idempotency_key": self.idempotency_key,
             "checkpoint": self.checkpoint,
+            "contract_id": self.contract_id,
+            "verified_progress": self.verified_progress,
+            "drift_status": self.drift_status.value,
+            "alignment_checks": self.alignment_checks,
+            "stagnation_events": self.stagnation_events,
+            "last_drift_check": self.last_drift_check,
         }
 
     @classmethod
@@ -249,5 +308,18 @@ class Task:
             last_updated=raw.get("last_updated", ""),
             completion_result=raw.get("completion_result"),
             error=raw.get("error"),
+            acceptance=list(raw.get("acceptance") or []),
+            origin=dict(raw.get("origin") or {}),
+            context=dict(raw.get("context") or {}),
+            trigger=dict(raw.get("trigger") or {}),
+            not_before=raw.get("not_before"),
+            deadline=raw.get("deadline"),
+            idempotency_key=str(raw.get("idempotency_key") or ""),
             checkpoint=raw.get("checkpoint", {}),
+            contract_id=raw.get("contract_id"),
+            verified_progress=raw.get("verified_progress", 0.0),
+            drift_status=DriftStatus(raw.get("drift_status", "aligned")),
+            alignment_checks=raw.get("alignment_checks", []),
+            stagnation_events=raw.get("stagnation_events", []),
+            last_drift_check=raw.get("last_drift_check"),
         )

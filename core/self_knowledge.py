@@ -410,8 +410,17 @@ class SelfKnowledge:
 
 
 _OPERATIONAL = re.compile(
-    r"\b(capabilit\w*|permission\w*|authori\w*|web|search|service\w*|job\w*|balance|credit\w*|artifact\w*|template\w*|objective\w*|identityos|engineer|installed|sent|email|notifi\w*|reputation|relationship\w*|your identity|status)\b",
+    r"\b(capabilit\w*|permission\w*|authori\w*|web|search|service\w*|job\w*|balance|credit\w*|artifact\w*|template\w*|objective\w*|identityos|engineer|installed|sent|email|notifi\w*|reputation|relationship\w*|your identity|status|accomplish\w*|outcome\w*)\b",
     re.I,
+)
+
+
+# Commons/bridge are self-state only when the question is about this identity.
+# "How does the Culture Commons work?" is a conceptual question, not a claim
+# about Aster's own deployment.
+_SELF_COMMONS = re.compile(r"\b(commons|bridge)\b", re.I)
+_SELF_REFERENCE = re.compile(
+    r"\b(you|your|aster|standing|presence|running|installed|deployed|status|access)\b", re.I
 )
 
 
@@ -435,12 +444,13 @@ _FETCH_TARGET = re.compile(
 # question about recent email was paying for the full registry (live finding).
 _SECTION_HINTS = (
     (re.compile(r"\b(status|uptime|alive|online|health|heartbeat)\b", re.I), ("presence",)),
+    (re.compile(r"\b(commons|bridge|deployed|installed|ecosystem)\b", re.I), ("presence", "capabilities")),
     (re.compile(r"\b(capabilit\w*|skill\w*|tool\w*)\b", re.I), ("capabilities",)),
     (re.compile(r"\b(permission\w*|authorit\w*|grant\w*|allow\w*|deny|denied|can you)\b", re.I), ("permissions",)),
     (re.compile(r"\b(service\w*|job\w*|agreement\w*|contract\w*|provider\w*|requester\w*)\b", re.I), ("services", "jobs", "agreements")),
     (re.compile(r"\b(balance|credit\w*|payment|spend\w*|budget)\b", re.I), ("economy",)),
     (re.compile(r"\b(relationship\w*|contact\w*|correspondence|partner\w*)\b", re.I), ("relationships",)),
-    (re.compile(r"\b(send\w*|sent|respond\w*|replied|repl\w+|wrote|recent|lately|last|interactions?|email)\b", re.I), ("recent_actions",)),
+    (re.compile(r"\b(send\w*|sent|respond\w*|replied|repl\w+|wrote|recent\w*|accomplish\w*|outcome\w*|lately|last|interactions?|email)\b", re.I), ("recent_actions",)),
     (re.compile(r"\b(need\w*|objective\w*|priority|priorities)\b", re.I), ("needs",)),
     (re.compile(r"\b(artifact\w*)\b", re.I), ("artifacts",)),
     (re.compile(r"\b(provenance|audit)\b", re.I), ("provenance",)),
@@ -450,11 +460,12 @@ _SECTION_HINTS = (
 def grounding_sections(text: str) -> tuple[str, ...]:
     """Return the snapshot sections relevant to *text*.
 
-    The identity section always ships: every grounded answer identifies itself.
-    A query matching nothing gets identity alone, not every section.
+    The identity and permissions sections always ship: every grounded answer
+    identifies itself and states its standing authority boundary. A query
+    matching nothing gets those two, not every section.
     """
     text = text or ""
-    selected: list[str] = ["identity"]
+    selected: list[str] = ["identity", "permissions"]
     for hint, sections in _SECTION_HINTS:
         if hint.search(text):
             for section in sections:
@@ -467,7 +478,29 @@ def needs_grounding(text):
     text = text or ""
     if re.search(r"\b(?:your|current|active|unresolved) (?:needs|work|runtime)\b", text, re.I):
         return True
+    if _SELF_COMMONS.search(text) and _SELF_REFERENCE.search(text):
+        return True
     if not _OPERATIONAL.search(text):
+        return False
+    # External research is a data request. "Search the web and compare the
+    # results" mentions web/search but is answered from tool evidence, and the
+    # self-citation JSON contract both suppresses tools and turns a small
+    # model's malformed JSON into an empty card.
+    if (
+        re.search(r"\b(search|look\s*up|find|compare|browse|fetch|retrieve|research)\b"
+                  r".{0,50}\b(web|online|internet|sources?|results?|pages?|sites?)\b", text, re.I)
+        or re.search(r"\b(web|online)\b.{0,30}\b(search|lookup|look\s*up|research|results?)\b", text, re.I)
+    ):
+        return False
+    # The authorization queue is durable runtime state, not a claim about the
+    # identity's capabilities. "How many decisions are waiting for my
+    # authorization" must read the review queue, not self-cite a static card.
+    if (
+        re.search(r"\b(pending|waiting|awaiting|outstanding|queued|open)\b"
+                  r".{0,50}\b(decisions?|approvals?|authori[sz]ations?|reviews?|requests?)\b", text, re.I)
+        or re.search(r"\b(decisions?|approvals?|authori[sz]ations?|reviews?|requests?)\b"
+                     r".{0,50}\b(pending|waiting|awaiting|outstanding|queued|open)\b", text, re.I)
+    ):
         return False
     # Correspondence-content retrieval is a data request, not a self-state
     # claim. "What did he send, what did you respond in the last 3

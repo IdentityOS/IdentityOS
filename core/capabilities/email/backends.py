@@ -17,6 +17,8 @@ A :class:`MailboxTransport` adapts either backend to the operations engine's
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import re
 import time
@@ -125,6 +127,43 @@ def generate_message_id(domain: str = "identityos") -> str:
     ``Message.external_id`` without depending on the transport echoing it back.
     """
     return f"<{uuid.uuid4().hex}@{domain or 'identityos'}>"
+
+
+def extract_attachments(parsed: Any) -> list[dict[str, Any]]:
+    """Return attachment payloads with bytes, size and SHA-256.
+
+    The digest is computed from the exact decoded bytes so a later forward can
+    prove the recipient received the same content, not merely a filename. The
+    base64 body is retained because a path on the receiving host is not durable
+    evidence and may disappear before a scheduled forward runs.
+    """
+    import base64
+    import hashlib
+
+    found: list[dict[str, Any]] = []
+    if parsed is None:
+        return found
+    parts = list(parsed.walk()) if hasattr(parsed, "walk") else [parsed]
+    for part in parts:
+        if not hasattr(part, "get_content_type") or part.is_multipart():
+            continue
+        if not _part_is_attachment(part):
+            continue
+        try:
+            payload = part.get_payload(decode=True)
+        except Exception:
+            payload = None
+        if payload is None:
+            continue
+        data = bytes(payload)
+        found.append({
+            "filename": str(part.get_filename() or "attachment"),
+            "content_type": str(part.get_content_type() or "application/octet-stream"),
+            "size": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "content_base64": base64.b64encode(data).decode("ascii"),
+        })
+    return found
 
 
 def _part_is_attachment(part: Any) -> bool:
@@ -312,12 +351,33 @@ class FileMailboxBackend:
         if not to:
             raise MailboxError("recipient address is required")
         message_id = message_id or generate_message_id("identityos.local")
-        attachment_records = [
-            {"filename": str(a.get("filename") or "attachment"),
-             "path": Path(str(a.get("path") or "")).name,
-             }
-            for a in (attachments or []) if a.get("path")
-        ]
+        attachment_records = []
+        for a in (attachments or []):
+            path = str(a.get("path") or "")
+            encoded = str(a.get("content_base64") or "")
+            if path:
+                try:
+                    data = Path(path).read_bytes()
+                except OSError as exc:
+                    raise MailboxError(f"attachment could not be read: {exc}") from exc
+            elif encoded:
+                try:
+                    data = base64.b64decode(encoded.encode("ascii"), validate=True)
+                except Exception as exc:
+                    raise MailboxError(f"attachment payload is not valid base64: {exc}") from exc
+            else:
+                continue
+            expected = str(a.get("sha256") or "")
+            actual = hashlib.sha256(data).hexdigest()
+            if expected and expected != actual:
+                raise MailboxError("attachment content does not match its declared sha256")
+            attachment_records.append({
+                "filename": str(a.get("filename") or (Path(path).name if path else "attachment")),
+                "path": Path(path).name if path else "",
+                "size": len(data),
+                "sha256": actual,
+                "content_base64": base64.b64encode(data).decode("ascii"),
+            })
         record = {
             "external_id": message_id,
             "thread_id": thread_id or f"thread-{uuid.uuid4().hex[:10]}",
@@ -340,6 +400,10 @@ class FileMailboxBackend:
             "ok": True,
             "external_id": message_id,
             "thread_id": record["thread_id"],
+            "attachments": [
+                {"filename": a["filename"], "size": a["size"], "sha256": a["sha256"]}
+                for a in attachment_records
+            ],
             "evidence": [f"file-mailbox:{self._outbox}", f"to:{to}", f"subject:{subject}"],
         }
 
@@ -433,18 +497,31 @@ class SMTPBackend:
         if html_body:
             msg.add_alternative(html_body, subtype="html")
 
+        sent_attachments: list[dict[str, Any]] = []
         for attachment in attachments or []:
-            # Caller provides a path to read; we do not honor inline bytes so
-            # the transport boundary always sees what was actually read.
+            # Caller provides a path to read (or an exact base64 payload with
+            # its digest for durable forwarding). The transport boundary always
+            # proves the bytes it attaches.
             path = str(attachment.get("path") or "")
             filename = str(attachment.get("filename") or "attachment")
             maintype = str(attachment.get("maintype") or "application")
             subtype = str(attachment.get("subtype") or "octet-stream")
-            if not path:
+            if path:
+                data = Path(path).read_bytes()
+            elif attachment.get("content_base64"):
+                data = base64.b64decode(str(attachment["content_base64"]).encode("ascii"))
+            else:
                 continue
+            expected = str(attachment.get("sha256") or "")
+            actual = hashlib.sha256(data).hexdigest()
+            if expected and expected != actual:
+                raise MailboxError("attachment content does not match its declared sha256")
             msg.add_attachment(
-                Path(path).read_bytes(),
+                data,
                 maintype=maintype, subtype=subtype, filename=filename,
+            )
+            sent_attachments.append(
+                {"filename": filename, "size": len(data), "sha256": actual}
             )
 
         try:
@@ -462,6 +539,7 @@ class SMTPBackend:
             "ok": True,
             "external_id": message_id,
             "thread_id": resolved_thread,
+            "attachments": sent_attachments,
             "evidence": [f"smtp:{self.host}:{self.port}", f"to:{to}", f"subject:{subject}"],
         }
 
@@ -500,6 +578,7 @@ class SMTPBackend:
                         "subject": parsed.get("Subject", ""),
                         "body": strip_quoted_reply(full_text),
                         "raw_body": full_text,
+                        "attachments": extract_attachments(parsed),
                     })
         except Exception as exc:
             raise MailboxError(f"IMAP fetch failed: {exc}") from exc
@@ -649,6 +728,7 @@ class SMTPBackend:
                             "body": strip_quoted_reply(full_text),
                             "raw_body": full_text,
                             "received_at": _header_date(parsed),
+                            "attachments": extract_attachments(parsed),
                         })
                         _advance(num)
         except Exception as exc:
@@ -662,6 +742,22 @@ class SMTPBackend:
                 "updated_at": _time.time(),
             },
         }
+
+    def find_sent_message(self, message_id: str) -> dict:
+        """Read-only confirmation; absence or failure never authorizes replay."""
+        if not self.imap_host or not message_id or any(c in message_id for c in ('\r','\n','"')):
+            return {'status':'unknown'}
+        try:
+            with self._connect_imap() as imap:
+                imap.login(self.username,self.password)
+                for folder in ['"[Gmail]/Sent Mail"','"[Google Mail]/Sent Mail"','"Sent"']:
+                    try:status,_=imap.select(folder,readonly=True)
+                    except Exception:continue
+                    if status!='OK':continue
+                    status,data=imap.uid('search',None,'HEADER','Message-ID','"'+message_id+'"')
+                    if status=='OK' and data and data[0]:return {'status':'found','external_id':message_id}
+                return {'status':'unknown'}
+        except Exception as exc:return {'status':'unknown','error_type':type(exc).__name__}
 
     def search_sent(self, in_reply_to: str) -> Optional[str]:
         """Best-effort lookup of an already-accepted reply in Sent Mail.

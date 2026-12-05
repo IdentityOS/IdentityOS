@@ -144,8 +144,21 @@ def test_command_classes():
     assert classify_command("Install this capability.").value == "execute"
     assert classify_command("Thanks!").value == "converse"
     assert classify_command("").value == "converse"
-
-
+    # Observation briefs mentioning email/outreach must not become execute.
+    brief = classify_command(
+        "Context update from Arsène — observations and standing priorities only. "
+        "This is not an order. Proton has an open email thread; IdentityOS outreach "
+        "remains your standing priority when contact evidence is real."
+    ).value
+    assert brief in {"observe", "converse"}
+    assert classify_command("Please update the operator controls tonight.").value == "execute"
+    # A no-change clause attached to a status question is an observation, not
+    # a proposal. Misclassifying it made the operator answer with a refusal
+    # instead of the verified task state already in its context.
+    assert classify_command(
+        "How many durable executive tasks are running, and what are they? "
+        "Do not start or change any task."
+    ).value == "observe"
 # ── same identity, reused relationship ────────────────────────────────────
 
 
