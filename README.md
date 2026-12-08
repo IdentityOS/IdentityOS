@@ -7,10 +7,10 @@
 
 ---
 
-> **Release reality:** the developer-first installer in this branch is verified
-> from built artifacts. It is not a public package claim until a release that
-> contains it is published. See [installation](docs/INSTALLATION.md) and the
-> [verification record](docs/adoption/VERIFICATION.md).
+> **Source install:** the no-clone installer is available on public `main`.
+> See the [installation guide](docs/INSTALLATION.md) and the
+> [pinned Linux verification](evidence/onboarding/public-main-post-merge.json).
+> This does not establish package-index availability for any particular version.
 
 ## Why IdentityOS Exists
 
@@ -72,7 +72,7 @@ evidence contracts. Examples include `datetime`, `filesystem`, and `github`.
 Prerequisites: Python 3.11 or newer with `venv`, and `curl`. Linux is the
 verified target. macOS and WSL2 are not yet independently verified.
 
-Once this installer is present on the public `main` branch, the no-clone path is:
+To install the current public `main` source without cloning:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/IdentityOS/IdentityOS/main/install.sh | bash
@@ -88,8 +88,11 @@ curl -fsSL "https://raw.githubusercontent.com/IdentityOS/IdentityOS/$ref/install
 bash /tmp/identityos-install.sh --ref "$ref"
 ```
 
-Before publication, build a wheel and use `bash install.sh --artifact
-/absolute/path/to/wheel`; label that result an unpublished-artifact test.
+For the [recorded clean Linux run](evidence/onboarding/public-main-post-merge.json),
+use `3a0f64a0a28d8d7fe5dc02ab0b96d533031c7611` as the source ref. That run
+verified installation, `idos init`, and `idos doctor`, not first inference or
+the latest `main` revision. For a package-index install, use `--version` only
+for a version published to your configured index.
 
 ### 2. Initialize and open onboarding
 
