@@ -19,7 +19,7 @@ leaves the active IdentityOS installation unchanged.
 
 ## Install without cloning
 
-After this installer reaches the public `main` branch:
+Use the public `main` installer to install without cloning:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/IdentityOS/IdentityOS/main/install.sh | bash
@@ -35,13 +35,15 @@ curl -fsSL "https://raw.githubusercontent.com/IdentityOS/IdentityOS/$ref/install
 bash /tmp/identityos-install.sh --ref "$ref"
 ```
 
-The installer prints the downloaded source archive SHA-256. A release package
-may instead be selected with `--version X.Y.Z`, but this is valid only after
-that exact source release has actually been published to the configured Python
-package index.
+The [clean Linux verification](../evidence/onboarding/public-main-post-merge.json)
+used the public `main` installer with source ref
+`3a0f64a0a28d8d7fe5dc02ab0b96d533031c7611`. Installation, `idos init`, and
+`idos doctor` passed. The run does not verify first inference or newer refs.
+The installer prints the downloaded source archive SHA-256.
 
-Until a release containing the developer-first installer is actually published,
-use a locally built artifact and describe it as an unpublished-artifact test:
+The source route does not depend on a package-index release. Use
+`--version X.Y.Z` only for a version published to the configured Python package
+index. To test an unpublished wheel, use the local-artifact route instead:
 
 ```bash
 bash install.sh --artifact /absolute/path/to/identityos-X.Y.Z-py3-none-any.whl
