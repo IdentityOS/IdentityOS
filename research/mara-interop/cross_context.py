@@ -40,7 +40,7 @@ def run(ouro, behavior, out, endpoint, model):
     assert actual == OURO
     assert not subprocess.check_output(["git", "-C", str(ouro), "status", "--porcelain",
                                         "--untracked-files=no"], text=True).strip()
-    out.mkdir(parents=True, exist_ok=True)
+    out.mkdir(parents=True, exist_ok=False)
     model_digests = json.loads((behavior / "models.json").read_text())
     with (out / "trials.jsonl").open("w") as trials:
         for seed in (101, 202, 303):

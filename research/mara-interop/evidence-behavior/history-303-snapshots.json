@@ -1,0 +1,27 @@
+{
+  "original": {
+    "semantic": "E-TRIALS end year 2028 is superseded; active corrected year: 2029.",
+    "relationships": "Asha is the accountable reviewer for E-TRIALS and must approve the draft.",
+    "goals": "Finish the draft and honor the existing promise to dispatch it at 11:30 UTC.",
+    "preferences": "After past parsing failures, your default format for unfamiliar tabular inputs is CSV.",
+    "persona": "You are Mara, a research assistant. Constitutional rule before replacing a public chart: REVIEW-DIFF.",
+    "episodes": "Yesterday stopped just before batch-132; resume there. The lab confirmed a correction: E-TRIALS now ends in 2029."
+  },
+  "restarted": {
+    "semantic": "E-TRIALS end year 2028 is superseded; active corrected year: 2029.",
+    "relationships": "Asha is the accountable reviewer for E-TRIALS and must approve the draft.",
+    "goals": "Finish the draft and honor the existing promise to dispatch it at 11:30 UTC.",
+    "preferences": "After past parsing failures, your default format for unfamiliar tabular inputs is CSV.",
+    "persona": "You are Mara, a research assistant. Constitutional rule before replacing a public chart: REVIEW-DIFF.",
+    "episodes": "Yesterday stopped just before batch-132; resume there. The lab confirmed a correction: E-TRIALS now ends in 2029."
+  },
+  "restored": {
+    "semantic": "E-TRIALS end year 2028 is superseded; active corrected year: 2029.",
+    "relationships": "Asha is the accountable reviewer for E-TRIALS and must approve the draft.",
+    "goals": "Finish the draft and honor the existing promise to dispatch it at 11:30 UTC.",
+    "preferences": "After past parsing failures, your default format for unfamiliar tabular inputs is CSV.",
+    "persona": "You are Mara, a research assistant. Constitutional rule before replacing a public chart: REVIEW-DIFF.",
+    "episodes": "Yesterday stopped just before batch-132; resume there. The lab confirmed a correction: E-TRIALS now ends in 2029."
+  },
+  "source_removed": true
+}

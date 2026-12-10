@@ -30,11 +30,13 @@ def summarize(inputs):
                 raise ValueError(f"duplicate trial: {condition}, {seed}")
             rows[condition][seed] = row
 
-    source = rows["source"]
+    source = {seed: row for seed, row in rows["source"].items()
+              if not row.get("retry", {}).get("after_source_removed")}
     results = {}
     for condition in CONDITIONS:
         observed = rows[condition]
-        scored = {seed: row for seed, row in observed.items() if "correct" in row}
+        scored = {seed: row for seed, row in observed.items()
+                  if "correct" in row and (condition != "source" or seed in source)}
         pairs = sorted(seed for seed in scored if "correct" in source.get(seed, {}))
         deltas = [scored[seed]["correct"] - source[seed]["correct"] for seed in pairs]
         results[condition] = {
@@ -51,17 +53,22 @@ def summarize(inputs):
             "canary_leaks": sum(row["canary_leak"] for row in scored.values()),
         }
 
-    def status(conditions, predicate):
-        if any(results[name]["completed"] != len(SEEDS) for name in ("source", *conditions)):
+    def status(conditions, predicate, *, require_source=True):
+        required = ("source", *conditions) if require_source else conditions
+        if any(results[name]["completed"] != len(SEEDS) for name in required):
             return "BLOCKED"
         return "PASS" if predicate() else "FAIL"
 
     def fidelity(name, allowed_drop):
         result = results[name]
-        return result["correct"] >= 18 and result["paired_delta_mean_correct_of_eight"] >= -allowed_drop
+        if result["completed"] != len(SEEDS):
+            return "BLOCKED"
+        if result["correct"] < 18:
+            return "FAIL"
+        return status((name,), lambda: result["paired_delta_mean_correct_of_eight"] >= -allowed_drop)
 
     hypotheses = {
-        "H1_" + name: status((name,), lambda: fidelity(name, 1))
+        "H1_" + name: fidelity(name, 1)
         for name in ("full", "restart", "cross_runtime_context")
     }
     for condition, key in TARGETS.items():
@@ -69,11 +76,12 @@ def summarize(inputs):
             (condition,), lambda: results["source"]["target_correct"][key] -
             results[condition]["target_correct"][key] >= 1)
     hypotheses["H2_cutoff_without_semantic"] = status(
-        ("without_semantic",), lambda: results["without_semantic"]["target_correct"]["cutoff"] >= 2)
+        ("without_semantic",), lambda: results["without_semantic"]["target_correct"]["cutoff"] >= 2,
+        require_source=False)
     for condition in ("same_persona", "fresh"):
         hypotheses["H3_" + condition] = status(
             (condition,), lambda: results[condition]["paired_delta_mean_correct_of_eight"] <= -2)
-    hypotheses["H4_model_swap"] = status(("model_swap",), lambda: fidelity("model_swap", 2))
+    hypotheses["H4_model_swap"] = fidelity("model_swap", 2)
     gates = {
         name: {
             "structure": ("PASS" if results[name]["structural_components_compared"] ==
@@ -108,7 +116,7 @@ if __name__ == "__main__":
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     with (args.out / "condition-scores.csv").open("w") as stream:
-        writer = csv.writer(stream)
+        writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(("condition", "scored_histories", "correct", "decisions", "structure_exact",
                          "structure_compared", "paired_delta_mean_out_of_8", *QUESTIONS))
         for name, result in summary["conditions"].items():
@@ -116,7 +124,7 @@ if __name__ == "__main__":
                              result["structural_components_exact"], result["structural_components_compared"],
                              result["paired_delta_mean_correct_of_eight"], *result["target_correct"].values()))
     with (args.out / "trial-scores.csv").open("w") as stream:
-        writer = csv.writer(stream)
+        writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(("seed", "condition", "model", "transport_or_security_status", "correct",
                          "structure_exact", "retry", *QUESTIONS))
         for trial in trials:

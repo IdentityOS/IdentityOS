@@ -8,12 +8,10 @@ from resilience import ABLATIONS, fixture, score
 
 def retry(directory, endpoint, output):
     models = json.loads((directory / "models.json").read_text())
-    raw = (directory / "trials.jsonl").read_text().splitlines()
+    trials = map(json.loads, (directory / "trials.jsonl").read_text().splitlines())
+    failures = sorted((row for row in trials if row.get("error") == "timed out"), key=lambda row: row["model"])
     with output.open("x") as stream:
-        for line in raw:
-            row = json.loads(line)
-            if row.get("error") != "timed out":
-                continue
+        for row in failures:
             seed, condition = row["seed"], row["condition"]
             stored = json.loads((directory / f"history-{seed}-snapshots.json").read_text())
             state, expected, canary = fixture(seed)
@@ -30,7 +28,8 @@ def retry(directory, endpoint, output):
                            if key != ABLATIONS.get(condition)}
             receipt = score(seed, condition, row["model"], models, endpoint, state, context,
                             expected, canary, transport_timeout=240)
-            receipt["retry"] = {"original_error": row["error"], "transport_timeout_seconds": 240}
+            receipt["retry"] = {"original_error": row["error"], "transport_timeout_seconds": 240,
+                                "after_source_removed": True}
             stream.write(json.dumps(receipt) + "\n")
             stream.flush()
             print(seed, condition, receipt.get("correct", receipt["status"]), flush=True)

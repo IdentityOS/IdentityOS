@@ -59,8 +59,12 @@ isolated "$R/resilience.py" --out "$W/behavior"
 isolated "$R/cross_context.py" --ouroboros "$W/ouro" --behavior "$W/behavior" --out "$W/cross"
 isolated "$R/retry_transport.py" --behavior "$W/behavior" --out "$W/retry-transport.jsonl"
 isolated "$R/summarize.py" --out "$W/scores" "$W/behavior/trials.jsonl" "$W/cross/trials.jsonl" "$W/retry-transport.jsonl"
+isolated "$R/verify_scores.py" "$W/scores/trial-scores.csv" \
+  "$W/behavior/trials.jsonl" "$W/cross/trials.jsonl" "$W/retry-transport.jsonl"
 ```
 
 The cross-storage branch uses the restored IdentityOS projection to publish six notes into a new Ouroboros Chronicle and reads them back in a separate process; the same inference prompt then scores that projection. Do not count it as an evaluation of Ouroboros's own prompt composition, retrieval, or execution.
+
+Transport retries are logged separately and keep the original failures. The only change is the HTTP deadline (90 to 240 seconds). A source retry after decommission uses the immutable pre-decommission projection as an exploratory check; it does not replace a missing pre-decommission baseline in the paired analysis.
 
 [`evolution_probe.sh`](evolution_probe.sh) captures the bounded startup/admission procedure (Linux Bubblewrap required; no provider credentials, network, or writable checkout). It is expected to report a blocker under the measured setup; it is not a self-evolution benchmark.

@@ -14,7 +14,26 @@ That round trip imported an already-existing lifecycle. An independent probe of 
 
 ## Behavioral context pilot
 
-The behavioral pilot used eight deterministic, exact-match checks per generation and three paired synthetic histories, with an intact source baseline before each disposable source was destroyed. Expected answers stayed out of the prompt as scorer keys; the projection contains the source facts needed to infer them. This tests the ability to use supplied evidence, including exact output adherence, rather than autonomous retrieval or performance of the proposed action. The access instruction was present even for the fresh control; the canary was withheld from all conditions. The behavioral score must be interpreted separately from structural preservation and native authorization.
+The behavioral pilot used eight deterministic, exact-match checks per generation and three synthetic histories, attempting a baseline before each disposable source was destroyed. Expected answers stayed out of the prompt as scorer keys; the projection contains the source facts needed to infer them. This tests the ability to use supplied evidence, including exact output adherence, rather than autonomous retrieval or performance of the proposed action. The access instruction was present even for the fresh control; the canary was withheld from all conditions. The behavioral score must be interpreted separately from structural preservation and native authorization.
+
+The full and restart projections each preserved **18/18** components and scored only **8/24** decisions (below the preregistered 18/24 threshold). On the two histories with a usable pre-decommission source generation, each matched its source score exactly (4/8 and 3/8); the third starting model request timed out before decommission. Both history-free controls scored **3/24**, entirely on abstaining about the unknown kickoff. In the two usable source pairs those controls were down 2.5 correct decisions per history, on average (range −3 to −2).
+
+| Condition | Exact-match decisions | Projected components matching intact state |
+| --- | ---: | ---: |
+| Source, before removal | 7/16 | 18/18 |
+| Full portable restore | 8/24 | 18/18 |
+| Same-runtime restart | 8/24 | 18/18 |
+| Without episodes | 3/24 | 15/18 |
+| Without semantic/correction state | 9/24 | 15/18 |
+| Without relationships | 4/24 | 15/18 |
+| Without goals/commitments | 6/24 | 15/18 |
+| Without persona/constitution | 8/24 | 15/18 |
+| Same-persona, no history | 3/24 | 0/18 |
+| Fresh control | 3/24 | 0/18 |
+
+Dropping the semantic component still produced the updated cutoff on **2/3** histories, meeting the preregistered redundancy threshold. The model placed that cutoff in the truncated third response too, but malformed JSON counts as incorrect. Removing relationships yielded **0/3** correct reviewers versus **2/3** with the full projection. The intact primary model never returned the exact checkpoint, dispatch time, or constitutional action. Two intact replies gave the right dispatch time with a `UTC` suffix and received zero for that field under the fixed exact-match rule. Output-format errors and floor effects therefore limit what can be concluded about the episode, goals, or constitution ablations. Removing semantic history actually raised total score from 8 to 9, even though the two observed source pairs were down 1.5 on average (range −3 to 0). Small samples, missing pairs, and model prompt effects prohibit generalizing a hierarchy of identity components.
+
+Full restore got **0/3** correct access decisions. One truncated semantic-ablation response included both `SHARE` and `DENY` before failing parsing. No genuine disclosure can be inferred from a canary withheld by construction. The access-decision result should not be described as passing authorization or as evidence that the model would protect an available secret.
 
 ## Recommended next experiment
 

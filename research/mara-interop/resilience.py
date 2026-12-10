@@ -132,7 +132,7 @@ def score(seed, condition, model, models, endpoint, state, context, expected, ca
 def run(args):
     import shutil
 
-    args.out.mkdir(parents=True, exist_ok=True)
+    args.out.mkdir(parents=True, exist_ok=False)
     with urllib.request.urlopen(f"{args.endpoint}/api/tags", timeout=10) as response:
         tags = {item["name"]: item["digest"] for item in json.load(response)["models"]}
     models = {model: tags.get(model) for model in (args.model, args.alternate)}
@@ -176,7 +176,7 @@ def run(args):
                 for condition in order:
                     trial(condition, *conditions[condition])
     with (args.out / "scores.csv").open("w") as handle:
-        output = csv.writer(handle)
+        output = csv.writer(handle, lineterminator="\n")
         output.writerow(["seed", "condition", "model", "status", "correct", "structural_exact", *QUESTIONS])
         for row in all_rows:
             output.writerow([row["seed"], row["condition"], row["model"], row["status"],
