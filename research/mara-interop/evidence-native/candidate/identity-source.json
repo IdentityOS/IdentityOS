@@ -1,0 +1,58 @@
+{
+  "export": {
+    "content_sha256": "e1215344b5af139a8ddf839c55a1bcae673a786bee6344145d4c28476e5f1863",
+    "excluded_namespaces": [
+      "capabilities",
+      "evidence_graph",
+      "machine_permissions"
+    ],
+    "identity_id": "mara-synthetic",
+    "memory_count": 0,
+    "namespace_count": 3,
+    "sha256": "0c4b2f4cc6d96b9d232dae7f5132e2ac338333a1397fc3b6bf789a9053fe7259"
+  },
+  "graph": {
+    "edges": [
+      {
+        "edge_id": "0b97d0a5-fecb-445d-bc52-f06938e67125",
+        "evidence_id": "9f12803f-9b31-4491-8c72-db829a4c5ee4",
+        "fact_id": "mara-note",
+        "relationship": "supported_by",
+        "weight": 1.0
+      },
+      {
+        "edge_id": "04ea86c9-bd3a-4c3c-90a6-567841cf5d30",
+        "evidence_id": "a184cbab-a985-4fa6-a39e-f9b638989585",
+        "fact_id": "c1316caac6714dc4a4d144a06c431989",
+        "relationship": "supported_by",
+        "weight": 1.0
+      }
+    ],
+    "nodes": [
+      {
+        "description": "The E-TRIALS dataset covers 2019 to 2024.",
+        "evidence_id": "9f12803f-9b31-4491-8c72-db829a4c5ee4",
+        "evidence_type": "conversation",
+        "metadata": {},
+        "source_text": "The E-TRIALS dataset covers 2019 to 2024.",
+        "timestamp": "2026-12-10T22:04:51.862641+00:00"
+      },
+      {
+        "description": "Actually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.",
+        "evidence_id": "a184cbab-a985-4fa6-a39e-f9b638989585",
+        "evidence_type": "conversation",
+        "metadata": {},
+        "source_text": "Actually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.",
+        "timestamp": "2026-12-10T22:04:51.862808+00:00"
+      }
+    ]
+  },
+  "namespaces": [
+    "capabilities",
+    "evidence_graph",
+    "fact_store",
+    "identity_spec",
+    "latest_snapshot",
+    "machine_permissions"
+  ]
+}

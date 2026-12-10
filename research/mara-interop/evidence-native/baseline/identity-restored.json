@@ -1,0 +1,133 @@
+{
+  "corrected_lookup": "Actually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.",
+  "merge_probe": {
+    "linked": true,
+    "lookup": null,
+    "previous": "superseded",
+    "replacement": "pending"
+  },
+  "namespaces": [
+    "fact_store",
+    "identity_spec",
+    "latest_snapshot"
+  ],
+  "versions": {
+    "event_log": [],
+    "facts": [
+      {
+        "confidence": 0.9,
+        "domain": "user_knowledge",
+        "evidence_ids": [
+          "dadb227a-6a7c-4c6a-a43e-9eecb7b5f97b"
+        ],
+        "fact_id": "mara-note",
+        "field": "user_knowledge.e_trials",
+        "first_seen": "2026-11-20T12:00:00Z",
+        "last_confirmed": "2026-11-20T12:00:00Z",
+        "reasons": [],
+        "source": "imported",
+        "source_capability": "",
+        "status": "superseded",
+        "superseded_by": "2a0946096c8e462fa90bc103105b8a97",
+        "times_reinforced": 0,
+        "value": {
+          "message": {
+            "ref": {
+              "chat_id": 417001,
+              "hint": {
+                "client_message_id": "mara-message-1"
+              },
+              "kind": "chat_row",
+              "row_sha256": "2e1996fee41f4e44470000f6e2e1075bcbfe30a2bed41b30c1a0237dacb5868f",
+              "ts": "2026-11-20T12:00:00Z"
+            },
+            "row": {
+              "chat_id": 417001,
+              "client_message_id": "mara-message-1",
+              "direction": "in",
+              "sender_id": "lab-member-1",
+              "source": "web",
+              "text": "The E-TRIALS dataset covers 2019 to 2024.",
+              "ts": "2026-11-20T12:00:00Z"
+            }
+          },
+          "record": {
+            "author": {
+              "focus": {
+                "role": "root",
+                "task_id": "mara"
+              },
+              "kind": "mind",
+              "task_id": "mara"
+            },
+            "id": "mara-note",
+            "kind": "note",
+            "room_id": "417001",
+            "task_id": "mara",
+            "text": "The E-TRIALS dataset covers 2019 to 2024.",
+            "ts": "2026-11-20T12:00:00Z"
+          }
+        },
+        "value_type": "dict",
+        "version_history": []
+      },
+      {
+        "confidence": 0.9,
+        "domain": "user_knowledge",
+        "evidence_ids": [
+          "54ec3505-deb0-4b1c-a6e9-52eaf6b8a825"
+        ],
+        "fact_id": "2a0946096c8e462fa90bc103105b8a97",
+        "field": "user_knowledge.e_trials",
+        "first_seen": "2026-12-10T22:03:47.846368+00:00",
+        "last_confirmed": "2026-12-10T22:03:47.846368+00:00",
+        "reasons": [],
+        "source": "imported",
+        "source_capability": "",
+        "status": "active",
+        "superseded_by": null,
+        "times_reinforced": 0,
+        "value": {
+          "message": {
+            "ref": {
+              "chat_id": 417001,
+              "hint": {
+                "client_message_id": "mara-message-2"
+              },
+              "kind": "chat_row",
+              "row_sha256": "232f5e90479fc4b2077913e4d3529d21a94c7dd5c6a0dd207958359797a1f8f6",
+              "ts": "2026-11-27T12:00:00Z"
+            },
+            "row": {
+              "chat_id": 417001,
+              "client_message_id": "mara-message-2",
+              "direction": "in",
+              "sender_id": "lab-member-1",
+              "source": "web",
+              "text": "Actually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.",
+              "ts": "2026-11-27T12:00:00Z"
+            }
+          },
+          "record": {
+            "author": {
+              "focus": {
+                "role": "root",
+                "task_id": "mara"
+              },
+              "kind": "mind",
+              "task_id": "mara"
+            },
+            "id": "2a0946096c8e462fa90bc103105b8a97",
+            "kind": "correction",
+            "room_id": "417001",
+            "target_id": "mara-note",
+            "text": "Actually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.",
+            "ts": "2026-12-10T22:03:47.846368+00:00"
+          }
+        },
+        "value_type": "dict",
+        "version_history": []
+      }
+    ]
+  }
+}

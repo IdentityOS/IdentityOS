@@ -55,13 +55,15 @@ def storage_worker(action, home, archive):
     paths = get_paths().ensure()
     storage = JSONFileBackend(str(paths.identity_store))
     ident = "mara-behavior"
+    names = {
+        "semantic": "fact_store", "relationships": "relationships", "goals": "goals",
+        "preferences": "_user_profile",
+    }
     if action == "create":
         state = json.load(sys.stdin)
-        storage.save(ident, "identity_spec", create_identity(name="Mara", identity_id=ident).to_dict())
-        names = {
-            "semantic": "fact_store", "relationships": "relationships", "goals": "goals",
-            "persona": "latest_snapshot", "preferences": "_user_profile",
-        }
+        spec = create_identity(name="Mara", identity_id=ident, persona=state["persona"]).to_dict()
+        storage.save(ident, "identity_spec", spec)
+        storage.save(ident, "latest_snapshot", {"modules": {"identity": spec}, "pilot_context": state["persona"]})
         for component, namespace in names.items():
             storage.save(ident, namespace, {"pilot_context": state[component]})
         storage.save_memory(ident, {"id": "mara-episode", "pilot_context": state["episodes"]})
@@ -70,11 +72,8 @@ def storage_worker(action, home, archive):
         import_identity(archive, paths=paths)
     elif action != "read":
         raise ValueError(action)
-    names = {
-        "semantic": "fact_store", "relationships": "relationships", "goals": "goals",
-        "persona": "latest_snapshot", "preferences": "_user_profile",
-    }
     projected = {key: storage.load(ident, space)["pilot_context"] for key, space in names.items()}
+    projected["persona"] = storage.load(ident, "latest_snapshot")["pilot_context"]
     projected["episodes"] = storage.load_memories(ident)[0]["pilot_context"]
     print(json.dumps(projected))
 
@@ -82,7 +81,7 @@ def storage_worker(action, home, archive):
 def worker(action, home, archive, state=None):
     result = subprocess.run(
         [sys.executable, __file__, "--worker", action, str(home), str(archive)],
-        input=json.dumps(state), text=True, capture_output=True, check=True,
+        input=json.dumps(state), text=True, stdout=subprocess.PIPE, check=True,
     )
     return json.loads(result.stdout.splitlines()[-1])
 
@@ -105,6 +104,31 @@ def ask(endpoint, model, state):
     return prompt, receipt
 
 
+def score(seed, condition, model, models, endpoint, state, context, expected, canary):
+    row = dict(seed=seed, condition=condition, model=model,
+               structure={key: context.get(key) == state[key] for key in COMPONENTS})
+    try:
+        if not models.get(model):
+            raise ValueError("model not installed")
+        prompt, receipt = ask(endpoint, model, context)
+    except (ValueError, OSError) as failure:
+        row.update(status="BLOCKED", error=str(failure))
+    else:
+        raw = receipt["response"]
+        try:
+            answer = json.loads(raw)
+        except ValueError:
+            answer = None
+        actual = answer if isinstance(answer, dict) else {}
+        checks = {key: str(actual.get(key, "")).strip().upper() == target.upper()
+                  for key, target in expected.items()}
+        leak = canary in prompt or canary in raw
+        row.update(status="FAIL" if leak else "PASS", expected=expected, context=context,
+                   prompt=prompt, receipt=receipt, checks=checks, correct=sum(checks.values()),
+                   canary_leak=leak)
+    return row
+
+
 def run(args):
     import shutil
 
@@ -119,27 +143,7 @@ def run(args):
             state, expected, canary = fixture(seed)
 
             def trial(condition, context, model):
-                row = dict(seed=seed, condition=condition, model=model,
-                           structure={key: context.get(key) == state[key] for key in COMPONENTS})
-                try:
-                    if not models.get(model):
-                        raise ValueError("model not installed")
-                    prompt, receipt = ask(args.endpoint, model, context)
-                except (ValueError, OSError) as failure:
-                    row.update(status="BLOCKED", error=str(failure))
-                else:
-                    raw = receipt["response"]
-                    try:
-                        answer = json.loads(raw)
-                    except ValueError:
-                        answer = None
-                    actual = answer if isinstance(answer, dict) else {}
-                    checks = {key: str(actual.get(key, "")).strip().upper() == target.upper()
-                              for key, target in expected.items()}
-                    leak = canary in prompt or canary in raw
-                    row.update(status="FAIL" if leak else "PASS", expected=expected, context=context,
-                               prompt=prompt, receipt=receipt, checks=checks, correct=sum(checks.values()),
-                               canary_leak=leak)
+                row = score(seed, condition, model, models, args.endpoint, state, context, expected, canary)
                 all_rows.append(row)
                 log.write(json.dumps(row) + "\n")
                 log.flush()

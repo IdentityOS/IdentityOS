@@ -1,38 +1,61 @@
-# Mara corrected-memory round trip: initial reference implementation
+# Mara: corrected-memory interoperability and identity resilience
 
-Status: **16/16 reference checks passed, twice with byte-identical output. Native runtime test NOT run.** No real/private user data, no model inference. This is a reference adapter and a native test driver, not a claim of completed runtime interoperability.
+Start with the [mission protocol](OPENCODE_MISSION.md), [behavioral preregistration](PREREGISTRATION.md), [loss manifest](LOSS-MANIFEST.json), and [related work](RELATED-WORK.md). All histories and trial inputs are synthetic. The archives are plaintext and the bridge only handles the explicitly public fixture.
 
-## Run
+## Evidence layers
 
-Python 3.10+; no dependencies for reference run:
+| Layer | Artifact | What it establishes |
+| --- | --- | --- |
+| Reference | [`evidence/04-results.json`](evidence/04-results.json) | 16/16 reference assertions twice, with byte-identical artifacts. This uses schema-shaped records and adapter policy. |
+| Native | [`evidence-native/`](evidence-native/) | Native chat and Chronicle publication/reading, IdentityOS persistence and export/import, and a reconstructed Ouroboros store after source deletion. Baseline and candidate are separate. |
+| Behavior | [`evidence-behavior/`](evidence-behavior/) | Real local generation over a fixed eight-decision projection; scores and raw receipts are separate from native structure. Does not test autonomous chart changes, dispatch, or runtime-native retrieval. |
+| Blocked and failed runs | [`evidence-attempts/`](evidence-attempts/) | Initial portability integration failure, the abandoned behavioral attempt, and isolated evolution startup attempts. |
+
+## Reproduce
+
+Run from a clean checkout of this PR. The setup uses only the dependencies needed by the storage/runtime paths used in the experiment. Exact source and environment pins are in [`ENVIRONMENT.json`](ENVIRONMENT.json).
 
 ```sh
-python mara_bridge.py --out evidence
+ROOT="$PWD"
+R="$ROOT/research/mara-interop"
+W="$(mktemp -d)"
+mkdir "$W/home"
+BASE=91ae328e69b3edf14491ac85c8e3b27ed5fd661f
+CAND=fb9ce912b719d9a107e497a617e64f69c434b002
+OURO=06b34e2479846de1d1a5bb360582d023d98a89b4
+git worktree add --detach "$W/baseline" "$BASE"
+git worktree add --detach "$W/candidate" "$CAND"
+git clone https://github.com/razzant/ouroboros.git "$W/ouro"
+git -C "$W/ouro" checkout --detach "$OURO"
+uv venv --python 3.12 "$W/venv"
+uv pip sync --python "$W/venv/bin/python" "$R/reproduction-requirements.txt"
+PY="$W/venv/bin/python"
+isolated() { env -i PATH="$PATH" HOME="$W/home" TMPDIR="$W" PYTHONPATH="$ROOT" "$PY" "$@"; }
+
+isolated "$R/mara_bridge.py" --out "$W/reference"
+diff -ru "$R/evidence" "$W/reference"
+isolated "$R/native_roundtrip.py" --ouroboros "$W/ouro" --identityos "$W/baseline" --out "$W/native-baseline"
+isolated "$R/native_roundtrip.py" --ouroboros "$W/ouro" --identityos "$W/candidate" \
+  --identityos-pin "$CAND" --out "$W/native-candidate"
+isolated "$R/native_security.py" --out "$W/identityos-user-scope.json"
+isolated -m pytest -q tests/test_fact_replacement.py tests/test_persistence.py \
+  tests/test_e2e_persistence.py tests/test_user_identity_boundary.py \
+  tests/test_identity_isolation.py tests/test_portability.py
+
+# Expected failure; run from the baseline so imports cannot resolve candidate code.
+(cd "$W/baseline" && env -i PATH="$PATH" HOME="$W/home" TMPDIR="$W" "$PY" -c \
+  'import runpy,sys; runpy.run_path(sys.argv[1])["test_replacement_remains_findable_after_reload"]()' \
+  "$ROOT/tests/test_fact_replacement.py")
 ```
 
-For the native run, obtain clean checkouts of the pinned revisions and install both projects' dependencies in an isolated environment. Then:
+The native timestamps, generated correction IDs and evidence node IDs vary across runs. The preserved source and destination identities within each run must match; archive bytes need not be identical between runs.
+
+For model runs, start a local Ollama serving the [recorded model digests](ENVIRONMENT.json). Verify the tags against `/api/tags`; a mutable tag with another digest is a different model trial. On CPU, allow for slow trials and per-request transport timeouts.
 
 ```sh
-python native_roundtrip.py --ouroboros /path/to/ouroboros --identityos /path/to/IdentityOS --out native-evidence
+isolated "$R/resilience.py" --out "$W/behavior"
+isolated "$R/cross_context.py" --ouroboros "$W/ouro" --behavior "$W/behavior" --out "$W/cross"
+isolated "$R/summarize.py" --out "$W/scores" "$W/behavior/trials.jsonl" "$W/cross/trials.jsonl"
 ```
 
-The native driver is syntax-checked but unexecuted. It uses synthetic Chronicle records, real ChronicleStore publishing and reading, actual FactStore serialization, native portable export/import, and restores into a new Chronicle store after removing the disposable source. It separately probes the native correction path. It does **not** test native chat-journal source resolution, native room membership enforcement, model behavior or an evolution cycle. All generated files are synthetic; the reference policy flag is a trusted fixture assumption, not authenticated authorization. Do not use this bridge for private production records.
-
-## Evidence
-
-- `evidence/01-source.json`: synthetic source and two message records.
-- `evidence/02-reference-envelope.json`: schema-shaped reference payload, not a native IdentityOS archive.
-- `evidence/03-restored.json`: restored synthetic source.
-- `evidence/04-results.json`: named assertions and canonical SHA-256 values.
-
-The matching digest is `374946bad246051f0c07cb21a175876d9d7b6b92f4bec09a3560709acd6a634d`. This establishes exact preservation of the fixture in the reference adapter, not independently attested origin or authorship. Synthetic row hashes use this fixture's canonicalization, not Ouroboros native chat-row hashing.
-
-## Source audit (pinned code)
-
-- Ouroboros [`chronicle_store.py`](https://github.com/razzant/ouroboros/blob/06b34e2479846de1d1a5bb360582d023d98a89b4/ouroboros/chronicle_store.py#L808-L832): corrections are mind-authored append-only records targeting the original, not replacement facts. Distinguish human source of the correction from the mind that published it. [`_interpret`](https://github.com/razzant/ouroboros/blob/06b34e2479846de1d1a5bb360582d023d98a89b4/ouroboros/chronicle_store.py#L1241-L1261) retains original text and signed corrections.
-- IdentityOS [`IdentityFact`](https://github.com/IdentityOS/IdentityOS/blob/91ae328e69b3edf14491ac85c8e3b27ed5fd661f/core/identity_facts.py#L70-L85) has an enum source and explicit supersession; human identity belongs in structured payload metadata. [`merge_or_reinforce`](https://github.com/IdentityOS/IdentityOS/blob/91ae328e69b3edf14491ac85c8e3b27ed5fd661f/core/identity_facts.py#L270-L305) can leave replacement pending after superseding the previous active fact; the native driver probes this separately.
-- IdentityOS [`portability.py`](https://github.com/IdentityOS/IdentityOS/blob/91ae328e69b3edf14491ac85c8e3b27ed5fd661f/identityos/portability.py#L19-L100) exports allowlisted namespaces, including fact store but not evidence graph; secrets are scrubbed, not per-memory policy enforced. Raw archive access remains a security boundary. The reference negative control intentionally observes that the private synthetic text is visible in raw JSON. Fail closed for unverified destinations. No claim that room membership equals an ACL.
-
-## Limitations and next stage
-
-The record `value` embeds full synthetic provenance as a compatibility extension; the destination does not automatically enforce it. A real private record needs independently verified access policy or omission/quarantine and appropriately protected storage. Constitutional lineage, capability installation, machine permissions, and native evidence graph are outside this fixture. A production bridge must verify native source messages and authorization at event time, not trust embedded claims or self-generated hashes. Neither archive integrity nor restored behavior establishes consciousness or numerical identity. Run the native driver, fix any API incompatibilities openly, then extend to independently scored behavioral tasks and state ablation across runtimes.
+The cross-storage branch uses the restored IdentityOS projection to publish six notes into a new Ouroboros Chronicle and reads them back in a separate process; the same inference prompt then scores that projection. Do not count it as an evaluation of Ouroboros's own prompt composition, retrieval, or execution.

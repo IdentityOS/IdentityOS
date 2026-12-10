@@ -1,0 +1,18 @@
+{
+  "starting_pr_commit": "2dc7f0e11b62b7ee61fa31b0ac5bf16ad5998837",
+  "identityos_baseline": "91ae328e69b3edf14491ac85c8e3b27ed5fd661f",
+  "identityos_correction_candidate": "fb9ce912b719d9a107e497a617e64f69c434b002",
+  "ouroboros_baseline": "06b34e2479846de1d1a5bb360582d023d98a89b4",
+  "ouroboros_runtime_lock_sha256": "bb212988d451e940e7ae418d4200c6db2f9a641fe371fe4f007768e0feed95a6",
+  "behavioral_preregistration_commit": "8cb290650049bfb7e46cf6055b75cabd0f2304ea",
+  "python": "3.12.3",
+  "sqlite": "3.45.1",
+  "platform": "Linux x86_64, glibc 2.39",
+  "ollama_server": "0.32.15",
+  "models": {
+    "llama3.2:1b": "baf6a787fdffd633537aa2eb51cfd54cb93ff08e28040095462bb63daf552878",
+    "phi4-mini:latest": "78fad5d182a7c33065e153a5f8ba210754207ba9d91973f57dffa7f487363753"
+  },
+  "experiment_dependency_manifest": "observed-distributions.txt",
+  "notes": "Native runs used only the checkout's imported storage and runtime modules. A pre-existing venv supplied dependencies read-only, with stripped environment, temporary HOME and separate stores/processes. The full Ouroboros runtime distribution was not installed. Local Ollama was queried with synthetic prompts."
+}

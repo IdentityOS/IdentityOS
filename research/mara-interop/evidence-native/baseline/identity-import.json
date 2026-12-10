@@ -1,0 +1,15 @@
+{
+  "receipt": {
+    "content_sha256": "302d1986e52c8cd901707734b2b5f4f3e74982e12d4a4a0227156a23499035ae",
+    "identity_id": "mara-synthetic",
+    "memory_count": 0,
+    "namespace_count": 3,
+    "replaced": false,
+    "verified_after_restart": true
+  },
+  "refusals": {
+    "duplicate": "identity 'mara-synthetic' already exists; use explicit replacement or another installation",
+    "malformed": "portable archive is not valid UTF-8 JSON: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)",
+    "tampered": "portable archive integrity check failed"
+  }
+}

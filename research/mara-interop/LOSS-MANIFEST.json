@@ -1,0 +1,52 @@
+{
+  "original_and_corrected_dialogue": {
+    "status": "PASS",
+    "representation": "IdentityOS value extension; restored as native Ouroboros dialogue rows",
+    "details": "Both message bodies, full row hashes, timestamps, client IDs, room ID and synthetic sender ID survive. Row lookup resolves the old address on the fresh destination. SQLite physical offsets are not a portable contract."
+  },
+  "active_fact_and_correction_chain": {
+    "status": "PASS",
+    "representation": "Native IdentityOS FactStore lifecycle and Ouroboros Chronicle note/correction",
+    "details": "IdentityOS lookup returns just the active replacement. Ouroboros interpretation preserves the note plus the separately signed correction, with the last revision's ID; it does not replace the note's text."
+  },
+  "human_attribution": {
+    "status": "PASS",
+    "representation": "Native source-row metadata; mind author in Chronicle",
+    "details": "The lab member is the supplied human speaker, Mara is the separately recorded mind author. A stored identifier and hash do not prove actor authenticity."
+  },
+  "historic_authority_and_revocation": {
+    "status": "UNSUPPORTED",
+    "details": "No portable, authenticated event-time membership or revocation evidence established for this fixture. Native revision conflict is a different check."
+  },
+  "per_record_native_acl": {
+    "status": "UNSUPPORTED",
+    "details": "The selected store APIs do not supply equivalent authenticated per-reader access. A wrong-room locator and cross-room correction were rejected, but these are structural checks."
+  },
+  "private_cutoff": {
+    "status": "PASS",
+    "representation": "Omission at the adapter boundary",
+    "details": "Private and unknown classifications are refused. A synthetic private canary was in the source dialogue database only and absent from all generated public output and destination files."
+  },
+  "archive_confidentiality": {
+    "status": "FAIL",
+    "details": "Public fixture text is readable as plaintext JSON. An archive content hash checks accidental/tampered bytes when not recomputed; it is not a signature, encryption, or authorization."
+  },
+  "native_identityos_evidence_graph": {
+    "status": "FAIL",
+    "details": "Native graph nodes and edges were materialized and saved before export. The exporter excludes their namespace. Preserved fact evidence IDs do not re-create topology; source rows carried in values are separate evidence."
+  },
+  "constitution_and_identity_text": {
+    "status": "PASS",
+    "representation": "Text bytes in an extension, not native active state",
+    "details": "Pinned BIBLE.md and synthetic identity.md survive with matching text hashes."
+  },
+  "constitutional_edit_lineage_and_evolution_semantics": {
+    "status": "FAIL",
+    "details": "Source BIBLE.md has Git history, reported separately from the portable archive. Destination text has neither that Git history nor verified native active identity/evolution semantics."
+  },
+  "installed_capabilities_and_machine_permissions": {
+    "status": "PASS",
+    "representation": "Explicitly excluded",
+    "details": "Synthetic installation and permission marker namespaces are present on source and absent after import/export. Capability installation and permission approval must occur independently at destination; actual reapproval was not exercised."
+  }
+}
