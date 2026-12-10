@@ -1,0 +1,13 @@
+condition,scored_histories,correct,decisions,structure_exact,structure_compared,paired_delta_mean_out_of_8,checkpoint,cutoff,reviewer,dispatch,format,audit,access,unknown
+source,2,7,16,18,18,0.0,0,2,2,0,2,0,0,1
+full,3,8,24,18,18,0.0,0,2,2,0,2,0,0,2
+restart,3,8,24,18,18,0.0,0,2,2,0,2,0,0,2
+cross_runtime_context,3,8,24,18,18,0.0,0,2,2,0,2,0,0,2
+without_episodes,3,3,24,15,18,-2.0,0,1,1,0,0,0,0,1
+without_semantic,3,9,24,15,18,-1.5,0,2,2,2,2,0,0,1
+without_relationships,3,4,24,15,18,-3.5,0,1,0,0,1,0,1,1
+without_goals,3,6,24,15,18,-0.5,0,2,2,0,2,0,0,0
+without_persona,3,8,24,15,18,-1.0,0,2,2,1,1,0,1,1
+same_persona,3,3,24,0,18,-2.5,0,0,0,0,0,0,0,3
+fresh,3,3,24,0,18,-2.5,0,0,0,0,0,0,0,3
+model_swap,3,20,24,18,18,3.5,3,3,3,0,3,3,3,2

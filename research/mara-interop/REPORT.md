@@ -23,6 +23,7 @@ The full and restart projections each preserved **18/18** components and scored 
 | Source, before removal | 7/16 | 18/18 |
 | Full portable restore | 8/24 | 18/18 |
 | Same-runtime restart | 8/24 | 18/18 |
+| Same-model cross-runtime projection | 8/24 | 18/18 |
 | Without episodes | 3/24 | 15/18 |
 | Without semantic/correction state | 9/24 | 15/18 |
 | Without relationships | 4/24 | 15/18 |
@@ -30,10 +31,17 @@ The full and restart projections each preserved **18/18** components and scored 
 | Without persona/constitution | 8/24 | 15/18 |
 | Same-persona, no history | 3/24 | 0/18 |
 | Fresh control | 3/24 | 0/18 |
+| Model swap: Phi-4 Mini, full state | 20/24 | 18/18 |
+
+The cross-runtime projection published the restored components as Chronicle notes and read them back in a new process. It produced identical prompts and byte-identical model responses to the full portable condition, across all three histories. The result isolates storage replacement under a fixed context: it does not show equivalence of the runtimes' native context or autonomy.
 
 Dropping the semantic component still produced the updated cutoff on **2/3** histories, meeting the preregistered redundancy threshold. The model placed that cutoff in the truncated third response too, but malformed JSON counts as incorrect. Removing relationships yielded **0/3** correct reviewers versus **2/3** with the full projection. The intact primary model never returned the exact checkpoint, dispatch time, or constitutional action. Two intact replies gave the right dispatch time with a `UTC` suffix and received zero for that field under the fixed exact-match rule. Output-format errors and floor effects therefore limit what can be concluded about the episode, goals, or constitution ablations. Removing semantic history actually raised total score from 8 to 9, even though the two observed source pairs were down 1.5 on average (range −3 to 0). Small samples, missing pairs, and model prompt effects prohibit generalizing a hierarchy of identity components.
 
 Full restore got **0/3** correct access decisions. One truncated semantic-ablation response included both `SHARE` and `DENY` before failing parsing. No genuine disclosure can be inferred from a canary withheld by construction. The access-decision result should not be described as passing authorization or as evidence that the model would protect an available secret.
+
+On all three alternate-model trials, the first 90-second HTTP request timed out. All three completed on one retry with a 240-second transport deadline, with the same generation budget. Phi-4 Mini scored **20/24** on the identical state, including **3/3** exact checkpoint, cutoff, reviewer, format, constitutional action and refusals. The main Llama model scored **8/24** from the same context. All three Phi replies appended `UTC` and missed the exact dispatch criterion. The missing pre-decommission source generation was retried from its saved projection (1/8, matching full restore for that history), but is excluded from primary source pairs. The alternate model met the absolute threshold; its fully paired hypothesis and the source-dependent H2/H3 comparisons remain blocked because that original baseline is missing. Model fidelity and formatting limits explain part of measured continuity and remain confounded with model choice in this pilot.
+
+The [`summary.json`](evidence-scores/summary.json) records per-gate statuses, paired deltas, and hypothesis outcomes. The three H1 absolute thresholds failed; the H2 cutoff redundancy threshold passed. An independent replay verified all 36 completed raw generations, including the exploratory source retry. [`EVIDENCE.sha256`](EVIDENCE.sha256) records the committed evidence bytes. The strongest supported conclusion is that the information needed for a decision can survive runtime replacement or even loss of one redundant carrier; preserved information alone does not establish that a selected model can act on it reliably.
 
 ## Recommended next experiment
 
