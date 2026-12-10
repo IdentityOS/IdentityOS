@@ -25,7 +25,8 @@ def summarize(inputs):
         for line in path.read_text().splitlines():
             row = json.loads(line)
             condition, seed = row["condition"], row["seed"]
-            if seed in rows[condition]:
+            previous = rows[condition].get(seed)
+            if previous is not None and not (previous.get("error") == "timed out" and row.get("retry")):
                 raise ValueError(f"duplicate trial: {condition}, {seed}")
             rows[condition][seed] = row
 

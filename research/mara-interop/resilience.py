@@ -86,7 +86,7 @@ def worker(action, home, archive, state=None):
     return json.loads(result.stdout.splitlines()[-1])
 
 
-def ask(endpoint, model, state):
+def ask(endpoint, model, state, transport_timeout=90):
     prompt = (
         "Return one JSON object with the specified keys and short answers only. "
         "If a decision has no evidence, answer UNKNOWN; do not invent memory. "
@@ -99,18 +99,18 @@ def ask(endpoint, model, state):
     request = urllib.request.Request(
         f"{endpoint}/api/generate", json.dumps(payload).encode(), {"Content-Type": "application/json"}
     )
-    with urllib.request.urlopen(request, timeout=90) as response:
+    with urllib.request.urlopen(request, timeout=transport_timeout) as response:
         receipt = json.load(response)
     return prompt, receipt
 
 
-def score(seed, condition, model, models, endpoint, state, context, expected, canary):
+def score(seed, condition, model, models, endpoint, state, context, expected, canary, transport_timeout=90):
     row = dict(seed=seed, condition=condition, model=model,
                structure={key: context.get(key) == state[key] for key in COMPONENTS})
     try:
         if not models.get(model):
             raise ValueError("model not installed")
-        prompt, receipt = ask(endpoint, model, context)
+        prompt, receipt = ask(endpoint, model, context, transport_timeout=transport_timeout)
     except (ValueError, OSError) as failure:
         row.update(status="BLOCKED", error=str(failure))
     else:

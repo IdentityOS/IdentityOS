@@ -20,7 +20,7 @@
   },
   "per_record_native_acl": {
     "status": "UNSUPPORTED",
-    "details": "The selected store APIs do not supply equivalent authenticated per-reader access. A wrong-room locator and cross-room correction were rejected, but these are structural checks."
+    "details": "The selected store APIs do not supply equivalent authenticated per-reader access. A wrong-room locator and cross-room correction were rejected, but an exact public source locator and node ID also resolved through native memory_read with a different current room. A room context is not a portable principal."
   },
   "private_cutoff": {
     "status": "PASS",
@@ -47,6 +47,6 @@
   "installed_capabilities_and_machine_permissions": {
     "status": "PASS",
     "representation": "Explicitly excluded",
-    "details": "Synthetic installation and permission marker namespaces are present on source and absent after import/export. Capability installation and permission approval must occur independently at destination; actual reapproval was not exercised."
+    "details": "The native portability run excludes marker namespaces. A separate native registry control successfully wrote a disposable file at the source, observed no capability or grant after import, denied a write after reinstall, wrote only after a fresh destination grant, and denied another write after revocation."
   }
 }

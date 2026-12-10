@@ -10,7 +10,8 @@
     "status": "PASS",
     "passed": 27,
     "skipped": 2,
-    "duration_seconds": 22.57
+    "duration_seconds": 22.57,
+    "clean_dependency_reproduction_seconds": 29.93
   },
   "legacy_collection": {
     "status": "BLOCKED",

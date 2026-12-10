@@ -38,6 +38,8 @@ isolated "$R/native_roundtrip.py" --ouroboros "$W/ouro" --identityos "$W/baselin
 isolated "$R/native_roundtrip.py" --ouroboros "$W/ouro" --identityos "$W/candidate" \
   --identityos-pin "$CAND" --out "$W/native-candidate"
 isolated "$R/native_security.py" --out "$W/identityos-user-scope.json"
+env -i PATH="$PATH" HOME="$W/home" TMPDIR="$W" PYTHONPATH="$W/ouro" "$PY" "$R/ouro_tool_read.py" \
+  --bridge "$W/native-candidate/transfer-output.json" --out "$W/ouro-tool-read.json"
 isolated -m pytest -q tests/test_fact_replacement.py tests/test_persistence.py \
   tests/test_e2e_persistence.py tests/test_user_identity_boundary.py \
   tests/test_identity_isolation.py tests/test_portability.py
@@ -55,7 +57,8 @@ For model runs, start a local Ollama serving the [recorded model digests](ENVIRO
 ```sh
 isolated "$R/resilience.py" --out "$W/behavior"
 isolated "$R/cross_context.py" --ouroboros "$W/ouro" --behavior "$W/behavior" --out "$W/cross"
-isolated "$R/summarize.py" --out "$W/scores" "$W/behavior/trials.jsonl" "$W/cross/trials.jsonl"
+isolated "$R/retry_transport.py" --behavior "$W/behavior" --out "$W/retry-transport.jsonl"
+isolated "$R/summarize.py" --out "$W/scores" "$W/behavior/trials.jsonl" "$W/cross/trials.jsonl" "$W/retry-transport.jsonl"
 ```
 
 The cross-storage branch uses the restored IdentityOS projection to publish six notes into a new Ouroboros Chronicle and reads them back in a separate process; the same inference prompt then scores that projection. Do not count it as an evaluation of Ouroboros's own prompt composition, retrieval, or execution.
