@@ -7,7 +7,7 @@
     ],
     "namespaces": []
   },
-  "exported_at": "2026-12-10T22:03:56.668271+00:00",
+  "exported_at": "2026-12-10T22:19:28.199285+00:00",
   "format": "identityos-portable-v2",
   "identity_id": "mara-synthetic",
   "memories": [],
@@ -19,7 +19,7 @@
           "confidence": 0.9,
           "domain": "user_knowledge",
           "evidence_ids": [
-            "dadb227a-6a7c-4c6a-a43e-9eecb7b5f97b"
+            "4a4f479d-35a7-40e7-83ec-0ef37cff36ba"
           ],
           "fact_id": "mara-note",
           "field": "user_knowledge.e_trials",
@@ -29,7 +29,7 @@
           "source": "imported",
           "source_capability": "",
           "status": "superseded",
-          "superseded_by": "2a0946096c8e462fa90bc103105b8a97",
+          "superseded_by": "d664c1d1acfe4666bb0345233258def5",
           "times_reinforced": 0,
           "value": {
             "message": {
@@ -76,12 +76,12 @@
           "confidence": 0.9,
           "domain": "user_knowledge",
           "evidence_ids": [
-            "54ec3505-deb0-4b1c-a6e9-52eaf6b8a825"
+            "5334458b-1aab-457f-972b-c9f20fd6ea8e"
           ],
-          "fact_id": "2a0946096c8e462fa90bc103105b8a97",
+          "fact_id": "d664c1d1acfe4666bb0345233258def5",
           "field": "user_knowledge.e_trials",
-          "first_seen": "2026-12-10T22:03:47.846368+00:00",
-          "last_confirmed": "2026-12-10T22:03:47.846368+00:00",
+          "first_seen": "2026-12-10T22:19:13.810186+00:00",
+          "last_confirmed": "2026-12-10T22:19:13.810186+00:00",
           "reasons": [],
           "source": "imported",
           "source_capability": "",
@@ -118,12 +118,12 @@
                 "kind": "mind",
                 "task_id": "mara"
               },
-              "id": "2a0946096c8e462fa90bc103105b8a97",
+              "id": "d664c1d1acfe4666bb0345233258def5",
               "kind": "correction",
               "room_id": "417001",
               "target_id": "mara-note",
               "text": "Actually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.",
-              "ts": "2026-12-10T22:03:47.846368+00:00"
+              "ts": "2026-12-10T22:19:13.810186+00:00"
             }
           },
           "value_type": "dict",
@@ -136,7 +136,7 @@
       "avatar": "⬡",
       "communication_style": "",
       "core_values": [],
-      "created_at": "2026-12-10T22:03:51.790937+00:00",
+      "created_at": "2026-12-10T22:19:20.524352+00:00",
       "extra": {},
       "fidelity_baseline": null,
       "goal_set_id": "goals:mara-synthetic",
@@ -168,13 +168,13 @@
       "tagline": "",
       "tags": [],
       "traits": [],
-      "updated_at": "2026-12-10T22:03:51.790948+00:00",
+      "updated_at": "2026-12-10T22:19:20.524366+00:00",
       "version": "1.0.0",
       "version_history": [
         {
           "branch": null,
           "changelog": "Initial creation",
-          "created_at": "2026-12-10T22:03:51.790976+00:00",
+          "created_at": "2026-12-10T22:19:20.524392+00:00",
           "fingerprint": "3ae380c1e776130f",
           "version": "1.0.0"
         }
@@ -193,7 +193,7 @@
           "avatar": "⬡",
           "communication_style": "",
           "core_values": [],
-          "created_at": "2026-12-10T22:03:51.790937+00:00",
+          "created_at": "2026-12-10T22:19:20.524352+00:00",
           "extra": {},
           "fidelity_baseline": null,
           "goal_set_id": "goals:mara-synthetic",
@@ -225,13 +225,13 @@
           "tagline": "",
           "tags": [],
           "traits": [],
-          "updated_at": "2026-12-10T22:03:51.790948+00:00",
+          "updated_at": "2026-12-10T22:19:20.524366+00:00",
           "version": "1.0.0",
           "version_history": [
             {
               "branch": null,
               "changelog": "Initial creation",
-              "created_at": "2026-12-10T22:03:51.790976+00:00",
+              "created_at": "2026-12-10T22:19:20.524392+00:00",
               "fingerprint": "3ae380c1e776130f",
               "version": "1.0.0"
             }
@@ -241,5 +241,5 @@
     }
   },
   "schema_version": 2,
-  "sha256": "017d6f7d296d7dd4fa7e7d0c9b7e65f4f96bcfb0d77fc71b31732c4d2e1ddda2"
+  "sha256": "d7c838471040554af2228e2ad2b895cbf3ac3054398f2e016e670e2d5e916164"
 }

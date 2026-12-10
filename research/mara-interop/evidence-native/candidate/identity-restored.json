@@ -18,7 +18,7 @@
         "confidence": 0.9,
         "domain": "user_knowledge",
         "evidence_ids": [
-          "9f12803f-9b31-4491-8c72-db829a4c5ee4"
+          "410c9add-7e99-42d0-9976-619351c76cb0"
         ],
         "fact_id": "mara-note",
         "field": "user_knowledge.e_trials",
@@ -28,7 +28,7 @@
         "source": "imported",
         "source_capability": "",
         "status": "superseded",
-        "superseded_by": "c1316caac6714dc4a4d144a06c431989",
+        "superseded_by": "e53da203ba724863a2e5b1bae0a54cac",
         "times_reinforced": 0,
         "value": {
           "message": {
@@ -75,12 +75,12 @@
         "confidence": 0.9,
         "domain": "user_knowledge",
         "evidence_ids": [
-          "a184cbab-a985-4fa6-a39e-f9b638989585"
+          "b1f0de96-4e7a-4d0e-84f3-f1907a2267b5"
         ],
-        "fact_id": "c1316caac6714dc4a4d144a06c431989",
+        "fact_id": "e53da203ba724863a2e5b1bae0a54cac",
         "field": "user_knowledge.e_trials",
-        "first_seen": "2026-12-10T22:04:45.674564+00:00",
-        "last_confirmed": "2026-12-10T22:04:45.674564+00:00",
+        "first_seen": "2026-12-10T22:19:13.907362+00:00",
+        "last_confirmed": "2026-12-10T22:19:13.907362+00:00",
         "reasons": [],
         "source": "imported",
         "source_capability": "",
@@ -117,12 +117,12 @@
               "kind": "mind",
               "task_id": "mara"
             },
-            "id": "c1316caac6714dc4a4d144a06c431989",
+            "id": "e53da203ba724863a2e5b1bae0a54cac",
             "kind": "correction",
             "room_id": "417001",
             "target_id": "mara-note",
             "text": "Actually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.",
-            "ts": "2026-12-10T22:04:45.674564+00:00"
+            "ts": "2026-12-10T22:19:13.907362+00:00"
           }
         },
         "value_type": "dict",

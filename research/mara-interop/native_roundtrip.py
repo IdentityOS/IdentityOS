@@ -25,11 +25,17 @@ def load(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def require_public(classification):
+def public_records(entries):
     # Only this externally classified public fixture is supported. A caller's
     # claim about the destination's ACL is neither accepted nor persisted.
-    if classification != "public-synthetic":
-        raise PermissionError("destination has no verified portable per-record policy")
+    selected = []
+    omissions = []
+    for classification, record in entries:
+        if classification == "public-synthetic":
+            selected.append(record)
+        else:
+            omissions.append(classification)
+    return selected, omissions
 
 
 def native_snapshot(root, records, messages):
@@ -75,29 +81,27 @@ def ouro_source(root, out, checkout):
     corrected = store.correct(note["id"], TEXTS[1], MIND, expected_revision=note["id"])
     assert corrected.ok, corrected
     records = [body(published.record), body(corrected.record)]
-    public = dict(records=records, messages=messages)
     constitution = (checkout / "BIBLE.md").read_text(encoding="utf-8")
-    public["texts"] = {"BIBLE.md": constitution, "identity.md": "# Mara\nSynthetic E-TRIALS research assistant.\n"}
-    public["bible_git_commits"] = subprocess.check_output(
+    texts = {"BIBLE.md": constitution, "identity.md": "# Mara\nSynthetic E-TRIALS research assistant.\n"}
+    lineage = subprocess.check_output(
         ["git", "-C", str(checkout), "log", "--format=%H", "--", "BIBLE.md"], text=True
     ).splitlines()
     private_row = dict(chat_id=OTHER_ROOM, client_message_id="mara-private", direction="in",
                        sender_id=ACTOR, ts="2026-11-28T12:00:00Z", text=PRIVATE_CANARY)
     private_receipt = dialogue_store.append(root, "chat", private_row, emit_live=False)
     assert chat_chain.resolve_row(root, chat_chain.row_address(private_receipt.row))[0]["text"] == PRIVATE_CANARY
-    rejected = {}
-    for classification in ("private", "unknown", None):
-        try:
-            require_public(classification)
-        except PermissionError:
-            rejected[str(classification)] = True
-        else:
-            raise AssertionError("unverified classification accepted")
-    require_public("public-synthetic")
+    selected, omitted = public_records([
+        *(("public-synthetic", message) for message in messages),
+        ("private", private_receipt.row),
+        ("unknown", private_receipt.row),
+        (None, private_receipt.row),
+    ])
+    assert selected == messages and omitted == ["private", "unknown", None]
+    public = dict(records=records, messages=selected, texts=texts, bible_git_commits=lineage)
     save(out / "transfer-input.json", public)
     snapshot = native_snapshot(root, records, messages)
     snapshot["publication"] = [published._asdict(), corrected._asdict()]
-    snapshot["source_private_omission_checks"] = rejected
+    snapshot["source_private_omission_checks"] = {str(classification): True for classification in omitted}
     save(out / "ouro-source.json", snapshot)
 
 

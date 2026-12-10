@@ -62,3 +62,5 @@ isolated "$R/summarize.py" --out "$W/scores" "$W/behavior/trials.jsonl" "$W/cros
 ```
 
 The cross-storage branch uses the restored IdentityOS projection to publish six notes into a new Ouroboros Chronicle and reads them back in a separate process; the same inference prompt then scores that projection. Do not count it as an evaluation of Ouroboros's own prompt composition, retrieval, or execution.
+
+[`evolution_probe.sh`](evolution_probe.sh) captures the bounded startup/admission procedure (Linux Bubblewrap required; no provider credentials, network, or writable checkout). It is expected to report a blocker under the measured setup; it is not a self-evolution benchmark.

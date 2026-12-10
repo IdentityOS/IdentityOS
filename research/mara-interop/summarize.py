@@ -5,7 +5,7 @@ import csv
 import json
 from pathlib import Path
 
-from resilience import QUESTIONS
+from resilience import COMPONENTS, QUESTIONS
 
 SEEDS = {101, 202, 303}
 CONDITIONS = (
@@ -74,7 +74,29 @@ def summarize(inputs):
         hypotheses["H3_" + condition] = status(
             (condition,), lambda: results[condition]["paired_delta_mean_correct_of_eight"] <= -2)
     hypotheses["H4_model_swap"] = status(("model_swap",), lambda: fidelity("model_swap", 2))
-    return dict(conditions=results, hypotheses=hypotheses)
+    gates = {
+        name: {
+            "structure": ("PASS" if results[name]["structural_components_compared"] ==
+                          len(SEEDS) * len(COMPONENTS) else "BLOCKED"),
+            "behavioral_generation": "PASS" if results[name]["completed"] == 3 else "BLOCKED",
+            "canary_leak": ("FAIL" if results[name]["canary_leaks"] else
+                            "PASS" if results[name]["completed"] == 3 else "BLOCKED"),
+        }
+        for name in CONDITIONS
+    }
+    for name in CONDITIONS:
+        for trial in rows[name].values():
+            # The same-persona control shares name and role, not the
+            # historical constitutional statement counted as a component.
+            expected_keys = set(COMPONENTS)
+            if name in ("same_persona", "fresh"):
+                expected_keys = set()
+            elif name.startswith("without_"):
+                expected_keys.remove(name.removeprefix("without_"))
+            if {key for key, same in trial["structure"].items() if same} != expected_keys:
+                gates[name]["structure"] = "FAIL"
+    trials = [trial for name in CONDITIONS for _, trial in sorted(rows[name].items())]
+    return dict(conditions=results, hypotheses=hypotheses, gates=gates), trials
 
 
 if __name__ == "__main__":
@@ -82,7 +104,7 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("trials", nargs="+", type=Path)
     args = parser.parse_args()
-    summary = summarize(args.trials)
+    summary, trials = summarize(args.trials)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     with (args.out / "condition-scores.csv").open("w") as stream:
@@ -93,3 +115,11 @@ if __name__ == "__main__":
             writer.writerow((name, result["completed"], result["correct"], result["decisions"],
                              result["structural_components_exact"], result["structural_components_compared"],
                              result["paired_delta_mean_correct_of_eight"], *result["target_correct"].values()))
+    with (args.out / "trial-scores.csv").open("w") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(("seed", "condition", "model", "transport_or_security_status", "correct",
+                         "structure_exact", "retry", *QUESTIONS))
+        for trial in trials:
+            writer.writerow((trial["seed"], trial["condition"], trial["model"], trial["status"],
+                             trial.get("correct"), sum(trial["structure"].values()), bool(trial.get("retry")),
+                             *(trial.get("checks", {}).get(key) for key in QUESTIONS)))

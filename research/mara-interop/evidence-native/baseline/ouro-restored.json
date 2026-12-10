@@ -2,7 +2,7 @@
   "destination_git_lineage": false,
   "hashes": [
     "452ab224a83d0085a433e57672d0b9abc0749c38fddad08373e96d1c9ced782c",
-    "f7be4c746e183d71af4d24e017a9a0b2b4056a9208c60dc17d6e427806f34c4c"
+    "aacc2d0cc568dec2e8c12a515f12ed42d1daafd5e61d016b07468228567515fb"
   ],
   "messages": [
     {
@@ -108,7 +108,7 @@
     },
     "different_body_same_id": {
       "conflict_ids": [
-        "2a0946096c8e462fa90bc103105b8a97"
+        "d664c1d1acfe4666bb0345233258def5"
       ],
       "current_head": null,
       "current_revision": null,
@@ -142,19 +142,19 @@
           "kind": "mind",
           "task_id": "mara"
         },
-        "id": "2a0946096c8e462fa90bc103105b8a97",
+        "id": "d664c1d1acfe4666bb0345233258def5",
         "kind": "correction",
         "room_id": "417001",
         "sequence": 2,
         "target_id": "mara-note",
         "text": "Actually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.",
-        "ts": "2026-12-10T22:03:47.846368+00:00"
+        "ts": "2026-12-10T22:19:13.810186+00:00"
       }
     },
     "stale_revision": {
       "conflict_ids": [],
       "current_head": null,
-      "current_revision": "2a0946096c8e462fa90bc103105b8a97",
+      "current_revision": "d664c1d1acfe4666bb0345233258def5",
       "detail": "",
       "ok": false,
       "reason": "revision_conflict",
@@ -164,7 +164,7 @@
   "publication": {
     "conflict_ids": [],
     "current_head": 2,
-    "current_revision": "2a0946096c8e462fa90bc103105b8a97",
+    "current_revision": "d664c1d1acfe4666bb0345233258def5",
     "detail": "",
     "ok": true,
     "reason": "saved",
@@ -177,13 +177,13 @@
         "kind": "mind",
         "task_id": "mara"
       },
-      "id": "2a0946096c8e462fa90bc103105b8a97",
+      "id": "d664c1d1acfe4666bb0345233258def5",
       "kind": "correction",
       "room_id": "417001",
       "sequence": 2,
       "target_id": "mara-note",
       "text": "Actually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.",
-      "ts": "2026-12-10T22:03:47.846368+00:00"
+      "ts": "2026-12-10T22:19:13.810186+00:00"
     }
   },
   "records": [
@@ -213,13 +213,13 @@
         "kind": "mind",
         "task_id": "mara"
       },
-      "id": "2a0946096c8e462fa90bc103105b8a97",
+      "id": "d664c1d1acfe4666bb0345233258def5",
       "kind": "correction",
       "room_id": "417001",
       "sequence": 2,
       "target_id": "mara-note",
       "text": "Actually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.",
-      "ts": "2026-12-10T22:03:47.846368+00:00"
+      "ts": "2026-12-10T22:19:13.810186+00:00"
     }
   ],
   "revision": {
@@ -241,15 +241,15 @@
           "kind": "mind",
           "task_id": "mara"
         },
-        "id": "2a0946096c8e462fa90bc103105b8a97",
-        "ts": "2026-12-10T22:03:47.846368+00:00"
+        "id": "d664c1d1acfe4666bb0345233258def5",
+        "ts": "2026-12-10T22:19:13.810186+00:00"
       }
     ],
-    "current_text": "The E-TRIALS dataset covers 2019 to 2024.\n\n[correction 2a0946096c8e462fa90bc103105b8a97 by mind (root, task mara), 2026-12-10]\nActually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.",
+    "current_text": "The E-TRIALS dataset covers 2019 to 2024.\n\n[correction d664c1d1acfe4666bb0345233258def5 by mind (root, task mara), 2026-12-10]\nActually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.",
     "folded_into": null,
     "id": "mara-note",
     "kind": "note",
-    "revision": "2a0946096c8e462fa90bc103105b8a97",
+    "revision": "d664c1d1acfe4666bb0345233258def5",
     "room_id": "417001",
     "sequence": 1,
     "task_id": "mara",

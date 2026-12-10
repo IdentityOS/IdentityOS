@@ -15,7 +15,7 @@
   },
   "portable_graph": "FAIL",
   "private_omission": "PASS",
-  "source_and_restore_digest": "60c13902dcb3da6b15ad5ac6bcf8af06bbfe1b3b5eb1638458385bd61af894e5",
+  "source_and_restore_digest": "f12a5810e4af56b084deb105bb569e28b3b29ef6735f862961aff0d09a6ba067",
   "source_removed": true,
   "status": "PASS"
 }

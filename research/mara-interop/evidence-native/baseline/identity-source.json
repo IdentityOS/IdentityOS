@@ -1,6 +1,6 @@
 {
   "export": {
-    "content_sha256": "302d1986e52c8cd901707734b2b5f4f3e74982e12d4a4a0227156a23499035ae",
+    "content_sha256": "f9475449ffb481f25e5aff29377a787c16833baf1b635742da7fed3bea830735",
     "excluded_namespaces": [
       "capabilities",
       "evidence_graph",
@@ -9,21 +9,21 @@
     "identity_id": "mara-synthetic",
     "memory_count": 0,
     "namespace_count": 3,
-    "sha256": "1cfb59e74dcaf3e5787d9ac0667a4d6ab5643f175886a8b9522e19f142ba112d"
+    "sha256": "857909439b8207643fa8227832961f9850dd3f0bb5f325f6200ba11fc927b511"
   },
   "graph": {
     "edges": [
       {
-        "edge_id": "b743b595-28cf-48f7-9519-b0ec7626eb4d",
-        "evidence_id": "dadb227a-6a7c-4c6a-a43e-9eecb7b5f97b",
+        "edge_id": "aa8336c7-1dac-4f58-81e2-00890843250c",
+        "evidence_id": "4a4f479d-35a7-40e7-83ec-0ef37cff36ba",
         "fact_id": "mara-note",
         "relationship": "supported_by",
         "weight": 1.0
       },
       {
-        "edge_id": "8bccb3b4-50fd-4dc3-b2a2-f796a6f78693",
-        "evidence_id": "54ec3505-deb0-4b1c-a6e9-52eaf6b8a825",
-        "fact_id": "2a0946096c8e462fa90bc103105b8a97",
+        "edge_id": "4463520d-28bc-4ca1-a4ca-5d91ccaba866",
+        "evidence_id": "5334458b-1aab-457f-972b-c9f20fd6ea8e",
+        "fact_id": "d664c1d1acfe4666bb0345233258def5",
         "relationship": "supported_by",
         "weight": 1.0
       }
@@ -31,19 +31,19 @@
     "nodes": [
       {
         "description": "The E-TRIALS dataset covers 2019 to 2024.",
-        "evidence_id": "dadb227a-6a7c-4c6a-a43e-9eecb7b5f97b",
+        "evidence_id": "4a4f479d-35a7-40e7-83ec-0ef37cff36ba",
         "evidence_type": "conversation",
         "metadata": {},
         "source_text": "The E-TRIALS dataset covers 2019 to 2024.",
-        "timestamp": "2026-12-10T22:03:51.800944+00:00"
+        "timestamp": "2026-12-10T22:19:20.540514+00:00"
       },
       {
         "description": "Actually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.",
-        "evidence_id": "54ec3505-deb0-4b1c-a6e9-52eaf6b8a825",
+        "evidence_id": "5334458b-1aab-457f-972b-c9f20fd6ea8e",
         "evidence_type": "conversation",
         "metadata": {},
         "source_text": "Actually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.",
-        "timestamp": "2026-12-10T22:03:51.801040+00:00"
+        "timestamp": "2026-12-10T22:19:20.540628+00:00"
       }
     ]
   },
