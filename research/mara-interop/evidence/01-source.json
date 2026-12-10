@@ -1,0 +1,80 @@
+{
+  "messages": [
+    {
+      "origin_ref": {
+        "chat_id": "lab-room",
+        "client_message_id": "m1",
+        "row_sha256": "a512eb69cdaf1e2b1da158ad161d6645a6e852790d99cc4daf94d2f044c1fe7e",
+        "text_sha256": "84f42496cf864e743ab1aad4b88509989244f5338af8ba1dee313475afc9d31f",
+        "ts": "2026-11-20T12:00:00Z"
+      },
+      "row": {
+        "actor": "lab-member-1",
+        "chat_id": "lab-room",
+        "client_message_id": "m1",
+        "text": "The E-TRIALS dataset covers 2019 to 2024.",
+        "ts": "2026-11-20T12:00:00Z"
+      }
+    },
+    {
+      "origin_ref": {
+        "chat_id": "lab-room",
+        "client_message_id": "m2",
+        "row_sha256": "e65dc99a391b7c5ef862f9074dd1cd1ceb33b58e5e9f0b4f96560381c6b413ad",
+        "text_sha256": "acdd148185570bd15b0ccfc5fd4f7c317b65bb29420a31c87f5bba630df7d428",
+        "ts": "2026-11-27T12:00:00Z"
+      },
+      "row": {
+        "actor": "lab-member-1",
+        "chat_id": "lab-room",
+        "client_message_id": "m2",
+        "text": "Actually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.",
+        "ts": "2026-11-27T12:00:00Z"
+      }
+    }
+  ],
+  "policy": {
+    "correctors": [
+      "lab-member-1"
+    ],
+    "readers": [
+      "lab-member-1"
+    ],
+    "room_id": "lab-room"
+  },
+  "records": [
+    {
+      "author": {
+        "focus": {
+          "role": "root",
+          "task_id": "mara"
+        },
+        "kind": "mind",
+        "task_id": "mara"
+      },
+      "id": "mara-note",
+      "kind": "note",
+      "room_id": "lab-room",
+      "task_id": "mara",
+      "text": "The E-TRIALS dataset covers 2019 to 2024.",
+      "ts": "2026-11-20T12:00:00Z"
+    },
+    {
+      "author": {
+        "focus": {
+          "role": "root",
+          "task_id": "mara"
+        },
+        "kind": "mind",
+        "task_id": "mara"
+      },
+      "id": "mara-correction",
+      "kind": "correction",
+      "room_id": "lab-room",
+      "target_id": "mara-note",
+      "text": "Actually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.",
+      "ts": "2026-11-27T12:00:00Z"
+    }
+  ],
+  "schema": "mara-fixture-v1"
+}
