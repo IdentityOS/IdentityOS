@@ -73,7 +73,7 @@ def _prepare_import_memories(runtime, identity_id: str, records):
             data = {**data, "user_id": identity_id}
         fragment = MemoryFragment.from_dict(data)
         canonical = fragment.to_dict()
-        stored = runtime.memory_store.get(fragment.id)
+        stored = runtime.memory_store.peek(fragment.id)
         for previous in (existing.get(fragment.id), planned.get(fragment.id),
                          stored.to_dict() if stored is not None else None):
             if previous is not None and previous != canonical:
@@ -92,7 +92,7 @@ def _write_import_memories(runtime, prepared) -> int:
     for fragment, persisted in prepared:
         if runtime._storage is not None and not persisted:
             runtime._storage.save_memory(fragment.identity_id, fragment.to_dict())
-        if runtime.memory_store.get(fragment.id) is None:
+        if runtime.memory_store.peek(fragment.id) is None:
             runtime.memory_store.add(fragment)
             count += 1
     return count
@@ -173,79 +173,43 @@ class Identity:
 
     @classmethod
     def from_file(cls, path: str) -> IdentityObject:
-        """Import an identity from a portable JSON file."""
+        """Restore a backup into an installation that does not already hold the identity."""
         from runtime.persistence import JSONFileBackend
-        from runtime.orchestrator import IdentityRuntime
         from core.identity import IdentitySpec
+        from identityos.portability import MAX_ARCHIVE_BYTES, PORTABLE_FORMAT, _read_archive, install_archive
 
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-
-        storage = JSONFileBackend(root_dir=os.environ.get("IDENTITY_STORE_PATH", ".identity_store"))
-        runtime = IdentityRuntime(storage=storage)
-
-        spec = IdentitySpec.from_dict(data.get("identity", data))
-        prepared = _prepare_import_memories(runtime, spec.id, data.get("memories", []))
-        runtime.register(spec)
-
-        # Restore memories durably; invalid records and write failures are visible.
-        _write_import_memories(runtime, prepared)
-
-        # Restore goals
-        for gd in data.get("goals", []):
-            from core.goals import Goal
-            try:
-                runtime.goal_engine.add(Goal.from_dict(gd))
-            except Exception:
-                pass
-
-        # Restore intentions
-        for id_ in data.get("intentions", []):
-            from core.intentions import Intention
-            try:
-                runtime.intention_engine.add(Intention.from_dict(id_))
-            except Exception:
-                pass
-
-        # Restore relationships
-        for rd in data.get("relationships", []):
-            from identity_graph.graph import EdgeType, TrustLevel
-            try:
-                tl_val = rd.get("trust_level", 2)
-                if isinstance(tl_val, str):
-                    from identity_graph.graph import TrustLevel as TL
-                    tl_val = TL[tl_val.upper()].value
-                runtime.identity_graph.connect(
-                    source_id=rd.get("source_id", spec.id),
-                    target_id=rd.get("target_id", ""),
-                    edge_type=EdgeType(rd.get("edge_type", "peer")),
-                    trust_level=TrustLevel(tl_val),
-                    context=rd.get("context", ""),
-                )
-            except Exception:
-                pass
-
-        # Restore timeline
-        tl_data = data.get("timeline")
-        if tl_data:
-            timeline = runtime.timeline_registry.get_or_create(spec.id)
-            if tl_data.get("events"):
-                from core.timeline import LifeEvent, LifeEventType
-                for ed in tl_data["events"]:
-                    try:
-                        timeline.record(
-                            LifeEvent(
-                                id=ed.get("id", str(uuid.uuid4())),
-                                identity_id=spec.id,
-                                event_type=LifeEventType(ed["event_type"]),
-                                title=ed.get("title", ""),
-                                description=ed.get("description", ""),
-                                significance=ed.get("significance", 3),
-                            )
-                        )
-                    except Exception:
-                        pass
-
-        return IdentityObject(runtime, spec.id)
+        source = Path(path)
+        if source.is_symlink() or not source.is_file() or source.stat().st_size > MAX_ARCHIVE_BYTES:
+            raise ValueError("backup must be a bounded, regular, non-symlink file")
+        data = json.loads(source.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("backup must contain an object")
+        if data.get("format") == PORTABLE_FORMAT:
+            payload = _read_archive(source)
+        else:
+            if data.get("export_version", "1.0.0") != "1.0.0":
+                raise ValueError("unsupported SDK backup version")
+            spec = IdentitySpec.from_dict(data.get("identity", data)).to_dict()
+            namespaces = {
+                "identity_spec": spec,
+                "latest_snapshot": {"modules": {"identity": spec}},
+                "goals": {"goals": data.get("goals", [])},
+                "intentions": {"intentions": data.get("intentions", [])},
+                "relationships": {"edges": data.get("relationships", [])},
+            }
+            for namespace, key in (("timeline", "timeline"), ("fact_store", "fact_store"),
+                                   ("_user_profile", "user_profile")):
+                if data.get(key) is not None:
+                    namespaces[namespace] = data[key]
+            for namespace, profile in data.get("user_profiles", {}).items():
+                if not namespace.startswith("user_profile:"):
+                    raise ValueError("unsupported SDK profile namespace")
+                namespaces[namespace] = profile
+            payload = dict(identity_id=spec["id"], namespaces=namespaces, memories=data.get("memories", []),
+                           sha256=None)
+        root = os.environ.get("IDENTITY_STORE_PATH", ".identity_store")
+        install_archive(payload, JSONFileBackend(root))
+        return cls.load(payload["identity_id"], root)
 
 
 # ---------------------------------------------------------------------------
@@ -1247,7 +1211,7 @@ class IdentityObject:
         timeline_data = None
         timeline = self._runtime.timeline_registry.get(self._identity_id)
         if timeline:
-            timeline_data = {"events": []}
+            timeline_data = {"events": [], "created_at": timeline.created_at.isoformat()}
             for e in timeline.events():
                 ed = {
                     "id": e.id,
@@ -1256,6 +1220,7 @@ class IdentityObject:
                     "title": e.title,
                     "description": e.description,
                     "significance": e.significance,
+                    "linked_entity_id": e.linked_entity_id,
                     "occurred_at": e.occurred_at.isoformat() if hasattr(e.occurred_at, "isoformat") else str(e.occurred_at),
                     "metadata": e.metadata,
                 }
@@ -1269,11 +1234,20 @@ class IdentityObject:
 
         # Gather user profile
         profile_data = None
-        profile = self._runtime._user_profiles.get(
-            (self._identity_id, self._identity_id)
-        )
+        profile = self._get_user_profile()
         if profile:
             profile_data = profile.to_dict()
+        profiles = {}
+        storage = self._runtime._storage
+        if storage is not None:
+            profiles.update({
+                ns: storage.load(self._identity_id, ns)
+                for ns in storage.list_namespaces(self._identity_id) if ns.startswith("user_profile:")
+            })
+        profiles.update({
+            self._runtime._user_profile_namespace(uid): value.to_dict()
+            for (iid, uid), value in self._runtime._user_profiles.items() if iid == self._identity_id and value
+        })
 
         # Gather relationships
         from dataclasses import asdict
@@ -1282,6 +1256,7 @@ class IdentityObject:
             ed = asdict(edge)
             ed["edge_type"] = edge.edge_type.value if hasattr(edge.edge_type, "value") else str(edge.edge_type)
             ed["trust_level"] = edge.trust_level.value if hasattr(edge.trust_level, "value") else str(edge.trust_level)
+            ed["permissions"] = []
             relationships_data.append(ed)
 
         portable = {
@@ -1302,14 +1277,20 @@ class IdentityObject:
             "timeline": timeline_data,
             "fact_store": fact_store_data,
             "user_profile": profile_data,
+            "user_profiles": profiles,
             "relationships": relationships_data,
         }
 
+        from core.secrets.store import SecretStore
+        from identityos.paths import get_paths
+        from identityos.portability import MAX_ARCHIVE_BYTES, _canonical_json, _sanitize, write_private_archive
+
+        portable = _sanitize(portable, SecretStore(get_paths().secrets_dir))
         if path:
-            Path(path).write_text(
-                json.dumps(portable, indent=2, default=str),
-                encoding="utf-8",
-            )
+            encoded = _canonical_json(portable, pretty=True)
+            if len(encoded) > MAX_ARCHIVE_BYTES:
+                raise ValueError("SDK backup exceeds the 50 MiB safety limit")
+            write_private_archive(path, encoded)
 
         return portable
 

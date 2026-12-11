@@ -688,9 +688,11 @@ class OpenAIAdapter(BaseAdapter):
                     try:
                         func_args = json.loads(tool_call.function.arguments)
                     except (json.JSONDecodeError, TypeError):
-                        func_args = {}
-
-                    tool_result = execute_tool(func_name, func_args)
+                        func_args = None
+                    if not isinstance(func_args, dict):
+                        tool_result = json.dumps({"error": "Tool arguments must be a valid JSON object"})
+                    else:
+                        tool_result = execute_tool(func_name, func_args)
                     tool_evidence.append((func_name, str(tool_result)))
 
                     messages.append({

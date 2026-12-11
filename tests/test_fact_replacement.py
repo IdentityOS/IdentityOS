@@ -14,3 +14,14 @@ def test_replacement_remains_findable_after_reload():
     reinforced = reloaded.merge_or_reinforce(field, "2019–2025", 0.95, [], FactSource.IMPORTED)
     assert reinforced.fact_id == replacement.fact_id
     assert len(reloaded.all_versions_for_field(field)) == 2
+
+
+def test_replayed_evidence_does_not_reinforce_or_reauthor_a_fact():
+    store = FactStore()
+    field = "user.dataset"
+    start = store.merge_or_reinforce(field, 2024, .7, [], FactSource.IMPORTED, evidence_id="event-a")
+    old = start.to_dict()
+    assert store.merge_or_reinforce(field, 2024, .99, [], FactSource.IMPORTED, evidence_id="event-a").to_dict() == old
+    store.merge_or_reinforce(field, 2025, .8, [], FactSource.IMPORTED, evidence_id="event-b")
+    store.merge_or_reinforce(field, 2024, .7, [], FactSource.IMPORTED, evidence_id="event-a")
+    assert store.find(field).value == 2025

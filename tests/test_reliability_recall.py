@@ -37,6 +37,20 @@ def test_ordinary_unrelated_request_does_not_surface_old_memory():
                                                 session_id="new", user_id="alice")
 
 
+def test_trim_does_not_claim_removed_memory_as_model_evidence():
+    store = MemoryStore()
+    memory = MemoryFragment(identity_id="mara", user_id="alice", session_id="old",
+                            content="Finish the report. " + "verified " * 100)
+    store.add(memory)
+    composer = ContextComposer()
+    ctx = ComposedContext()
+    ctx.memory_block = composer._render_memory(store, "mara", "Finish the report.", 3,
+                                                session_id="new", user_id="alice", ctx=ctx)
+    assert ctx.source_ids["memory"] == [memory.id]
+    composer.apply_budget(ctx, 20)
+    assert not ctx.source_ids.get("memory")
+
+
 def test_natural_language_recall_survives_sqlite_restart(tmp_path):
     path = str(tmp_path / "memory.sqlite")
     expected = seed(PersistentMemoryStore(path))

@@ -451,7 +451,7 @@ class IdentityRuntime:
                     d = dict(d)
                     d["user_id"] = identity_id
                 frag = MemoryFragment.from_dict(d)
-                if self.memory_store.get(frag.id):
+                if frag.identity_id != identity_id or self.memory_store.peek(frag.id):
                     continue
                 self.memory_store.add(frag)
                 count += 1
@@ -540,13 +540,7 @@ class IdentityRuntime:
             data = self._storage.load(identity_id, "relationships")
             if not data:
                 return
-            for ed in data.get("edges", []):
-                self.identity_graph.connect(
-                    source_id=ed["source_id"], target_id=ed["target_id"],
-                    edge_type=EdgeType(ed["edge_type"]),
-                    trust_level=TrustLevel(ed["trust_level"]),
-                    bidirectional=ed.get("bidirectional", False),
-                )
+            self.identity_graph.restore_outgoing(identity_id, data.get("edges", []))
         except Exception:
             pass
 
@@ -1053,10 +1047,10 @@ class IdentityRuntime:
             if isinstance(args, str):
                 try:
                     args = json.loads(args)
-                except Exception:
-                    args = {}
+                except ValueError:
+                    args = None
             if not isinstance(args, dict):
-                args = {}
+                return json.dumps({"error": "Tool arguments must be a valid JSON object"})
 
             if func_name in ("identity__self__inspect", "identity.self.inspect") and _grounding_snapshot is not None:
                 if set(args) - {"sections"}:

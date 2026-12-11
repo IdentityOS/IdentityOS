@@ -185,9 +185,9 @@ def memory_query_terms(text: str) -> set[str]:
     return {word for word in re.findall(r"[^\W_]+", text.casefold()) if word not in _QUERY_STOPWORDS}
 
 
-def memory_query_match(fragment: MemoryFragment, query: str) -> tuple[float, int]:
+def memory_query_match(fragment: MemoryFragment, query: str | set[str]) -> tuple[float, int]:
     """Return lexical coverage and matching term count; do not infer relevance from age."""
-    terms = memory_query_terms(query)
+    terms = memory_query_terms(query) if isinstance(query, str) else query
     if not terms:
         return (0.0, 0)
     found = terms & memory_query_terms(" ".join([fragment.content, *fragment.tags]))
@@ -218,10 +218,14 @@ class MemoryStore:
         return fragment
 
     def get(self, fragment_id: str) -> Optional[MemoryFragment]:
-        frag = self._fragments.get(fragment_id)
+        frag = self.peek(fragment_id)
         if frag:
             frag.touch()
         return frag
+
+    def peek(self, fragment_id: str) -> Optional[MemoryFragment]:
+        """Look up a record without recording a memory access."""
+        return self._fragments.get(fragment_id)
 
     def remove(self, fragment_id: str) -> bool:
         if fragment_id in self._fragments:
@@ -307,7 +311,8 @@ class MemoryStore:
         Uses backend-aware reads so an empty in-process cache after restart
         does not hide persisted SQLite memories.
         """
-        if limit <= 0 or not memory_query_terms(query):
+        terms = memory_query_terms(query)
+        if limit <= 0 or not terms:
             return []
         if identity_id and user_id is not None:
             frags = self.by_user(identity_id, user_id)
@@ -315,7 +320,7 @@ class MemoryStore:
             frags = self.by_identity(identity_id) if identity_id else self.all()
             if user_id is not None:
                 frags = [f for f in frags if f.user_id in ("", user_id)]
-        ranked = [(memory_query_match(f, query), f) for f in frags]
+        ranked = [(memory_query_match(f, terms), f) for f in frags]
         ranked = [(match, f) for match, f in ranked if match[1]]
         ranked.sort(key=lambda pair: (pair[0], pair[1].importance, pair[1].created_at, pair[1].id), reverse=True)
         return [f for _, f in ranked[:limit]]

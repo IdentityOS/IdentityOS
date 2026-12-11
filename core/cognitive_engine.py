@@ -45,6 +45,7 @@ class ComposedContext:
     #   "facts"   — identity fact-store record IDs rendered into the prompt
     # Lets callers prove which context a generation was grounded in.
     source_ids: Dict[str, list] = field(default_factory=dict)
+    _memory_offsets: list[tuple[str, str, int]] = field(default_factory=list, repr=False)
 
     def render(self, separator: str = "\n\n") -> str:
         sections = []
@@ -468,11 +469,19 @@ class ContextComposer:
             b_len = len(block)
             if b_len <= overage:
                 setattr(ctx, name, "")
+                kept = 0
                 overage -= b_len
             else:
-                keep = b_len - overage
-                setattr(ctx, name, block[:keep] + "\n[... truncated ...]")
+                marker = "\n[... truncated ...]"
+                kept = max(0, b_len - overage - len(marker))
+                setattr(ctx, name, block[:kept] + marker if kept else "")
                 overage = 0
+            if name == "memory_block":
+                for source in ("memory", "recent"):
+                    ctx.source_ids[source] = [
+                        id_ for category, id_, end in ctx._memory_offsets
+                        if category == source and end <= kept
+                    ]
         if overage <= 0:
             return
         for key in sorted(ctx.custom_blocks, key=lambda k: -len(ctx.custom_blocks[k])):
@@ -652,6 +661,12 @@ class ContextComposer:
             return ""
 
         lines: list[str] = []
+        sources: list[tuple[str, str, int]] = []
+
+        def add_fragment(fragment, category, rendered):
+            lines.append(rendered)
+            if ctx is not None and fragment.id:
+                sources.append((category, fragment.id, len(lines)))
 
         # ── 1. WORKING MEMORY (Recent Conversation) ──────────────────────
         recent_interactions = [
@@ -667,12 +682,8 @@ class ContextComposer:
         
         if working_memory:
             lines.append("## Recent Conversation (Working Memory)")
-            if ctx is not None:
-                ctx.source_ids.setdefault("recent", []).extend(
-                    f.id for f in working_memory if f.id
-                )
             for frag in reversed(working_memory):
-                lines.append(f"  {frag.content}")
+                add_fragment(frag, "recent", f"  {frag.content}")
             lines.append("")
 
         recent_ids = {f.id for f in working_memory}
@@ -686,12 +697,8 @@ class ContextComposer:
             relevant_past = [(frag, sc) for frag, sc in scored[:top_k] if sc > 1.5]
             if relevant_past:
                 lines.append("## Relevant Past Memories")
-                if ctx is not None:
-                    ctx.source_ids.setdefault("memory", []).extend(
-                        frag.id for frag, _ in relevant_past if frag.id
-                    )
                 for frag, sc in relevant_past:
-                    lines.append(f"  [{frag.memory_type.value.upper()}] {frag.content}")
+                    add_fragment(frag, "memory", f"  [{frag.memory_type.value.upper()}] {frag.content}")
                 lines.append("")
         else:
             current_frags = [f for f in all_frags if f.session_id == session_id and f.id not in recent_ids]
@@ -701,35 +708,33 @@ class ContextComposer:
                 scored = [(f, self._score_memory(f, query)) for f in current_frags]
                 scored.sort(key=lambda x: x[1], reverse=True)
                 lines.append("## This Conversation")
-                if ctx is not None:
-                    ctx.source_ids.setdefault("memory", []).extend(
-                        f.id for f, _ in scored[:top_k] if f.id
-                    )
                 for frag, sc in scored[:top_k]:
-                    lines.append(f"  [{frag.memory_type.value.upper()}] {frag.content}")
+                    add_fragment(frag, "memory", f"  [{frag.memory_type.value.upper()}] {frag.content}")
                 lines.append("")
 
             if past_frags and query and top_k > 0:
-                from .memory import memory_query_match
+                from heapq import nlargest
+                import re
+                from .memory import memory_query_match, memory_query_terms
 
-                explicit = any(kw in query.lower() for kw in
-                               ("before", "previous", "earlier", "last time", "remember", "past"))
-                matches = [(memory_query_match(f, query), self._score_memory(f, query), f)
-                           for f in past_frags]
+                explicit = re.search(r"\b(before|previous|earlier|last time|remember|past)\b", query, re.I)
+                terms = memory_query_terms(query)
+                matches = ((memory_query_match(f, terms), f) for f in past_frags)
                 # A new-session task can refer to old work without saying "remember".
                 # Do not surface unrelated historical records on ordinary requests.
-                matches = [entry for entry in matches if explicit or entry[0][1] >= 1]
-                matches.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
-                selected = matches[:min(3, top_k)]
+                eligible = ((match, self._score_memory(f, query), f)
+                            for match, f in matches if explicit or match[1] >= min(2, len(terms)) > 0)
+                selected = nlargest(min(3, top_k), eligible, key=lambda entry: (entry[0], entry[1]))
                 if selected:
                     lines.append("## Past Conversations (NOT this session)")
-                    if ctx is not None:
-                        ctx.source_ids.setdefault("memory", []).extend(
-                            frag.id for _, _, frag in selected if frag.id
-                        )
                     for _, _, frag in selected:
-                        lines.append(f"  [{frag.memory_type.value.upper()}] {frag.content}")
+                        add_fragment(frag, "memory", f"  [{frag.memory_type.value.upper()}] {frag.content}")
 
+        if ctx is not None:
+            for category, id_, line in sources:
+                ctx.source_ids.setdefault(category, []).append(id_)
+                end = sum(len(text) for text in lines[:line]) + line - 1
+                ctx._memory_offsets.append((category, id_, end))
         return "\n".join(lines)
 
     def _render_relationships(
