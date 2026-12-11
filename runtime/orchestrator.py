@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from core.channels.context import ChannelContext, channel_authority
 from core.cognitive_engine import ComposedContext, ContextComposer
+from core.context_compact import ContextBudgetExceeded, measure_request
 from core.migrations import (
     MigrationManager,
     MigrationRegistry,
@@ -237,6 +238,8 @@ class IdentityRuntime:
         max_tool_result_chars: int = 8000,
         max_tools_per_request: int = 8,
         storage=None,
+        compact_context: bool = False,
+        max_initial_context_bytes: Optional[int] = None,
     ):
         self.identity_store = IdentityStore()
         self.memory_store = MemoryStore()
@@ -246,7 +249,12 @@ class IdentityRuntime:
         self.identity_graph = IdentityGraph()
         self.policy_engine = PolicyEngine()
         self.evaluation_engine = EvaluationEngine()
-        self.context_composer = ContextComposer(max_tokens=max_context_tokens)
+        self.context_composer = ContextComposer(max_tokens=max_context_tokens,
+                                                compact_context=compact_context)
+        self.max_initial_context_bytes = (
+            max(0, int(max_initial_context_bytes)) if max_initial_context_bytes is not None
+            else max(0, int(max_context_tokens)) * 4
+        )
         self.max_tool_result_chars = max(256, int(max_tool_result_chars))
         self.max_tools_per_request = max(1, int(max_tools_per_request))
         self.motivation_engine = MotivationEngine()
@@ -1178,7 +1186,7 @@ class IdentityRuntime:
         # we cap only the unbounded custom content. Observed live: grounding
         # alone (~15.5k chars) pushed a chat request to 8.8k tokens against an
         # 8k TPM Groq tier.
-        if self.context_composer.max_tokens > 0:
+        if self.context_composer.max_tokens > 0 and not self.context_composer.compact_context:
             from core.cognitive_engine import cap_custom_block_overage
             cap_custom_block_overage(context, self.context_composer.max_tokens)
 
@@ -1191,6 +1199,10 @@ class IdentityRuntime:
         _generation_error: Optional[Exception] = None
         _generation_mode = "unavailable"
         _latency: Optional[float] = None
+        _context_measurement: Dict[str, Any] = {
+            "profile": "compact" if self.context_composer.compact_context else "legacy",
+            "adapter_dispatched": False,
+        }
         if _reflex_dispatch is not None:
             raw_output = (
                 f"Started reflex `{_reflex_dispatch['reflex_id']}` as durable task "
@@ -1203,8 +1215,6 @@ class IdentityRuntime:
             raw_output = profile_recall
             _generation_mode = "profile_recall"
         elif self.adapter:
-            self._emit(EventType.MODEL_REQUESTED, identity_id=identity.id,
-                       session_id=session_id, model=self.adapter.model)
             _t0 = _time_mod.monotonic()
 
             generate_kwargs: Dict[str, Any] = {}
@@ -1225,8 +1235,22 @@ class IdentityRuntime:
             from adapters.contracts import compatible_kwargs
             generate_kwargs = compatible_kwargs(self.adapter, generate_kwargs)
             try:
+                rendered_context = context.render()
+                _context_measurement.update(measure_request(
+                    rendered_context, model_input, generate_kwargs,
+                    budget_bytes=self.max_initial_context_bytes
+                    if self.context_composer.compact_context else 0,
+                ))
+                if _context_measurement["over_budget"]:
+                    raise ContextBudgetExceeded(
+                        "Initial request exceeds configured byte budget; "
+                        "selected evidence and directives were not truncated."
+                    )
+                self._emit(EventType.MODEL_REQUESTED, identity_id=identity.id,
+                           session_id=session_id, model=self.adapter.model)
+                _context_measurement["adapter_dispatched"] = True
                 raw_output = self.adapter.generate(
-                    context=context.render(), user_input=model_input,
+                    context=rendered_context, user_input=model_input,
                     identity=identity, **generate_kwargs,
                 )
             except Exception as exc:
@@ -1284,6 +1308,7 @@ class IdentityRuntime:
         if (
             _reflex_dispatch is None
             and not _prometheus_evolved
+            and not isinstance(_generation_error, ContextBudgetExceeded)
             and self.prometheus
             and request.channel_context is None
             and self.adapter
@@ -1514,9 +1539,10 @@ class IdentityRuntime:
             "model": str(_generation_selection.get("model", "")),
             "latency_ms": round(_latency * 1000) if _latency is not None else None,
             "attempted": list(_generation_selection.get("attempted", [])),
-            "memory_ids": list(context.source_ids.get("memory", [])),
-            "recent_message_ids": list(context.source_ids.get("recent", [])),
-            "fact_ids": list(context.source_ids.get("facts", [])),
+            "context_measurement": _context_measurement,
+            "memory_ids": [] if isinstance(_generation_error, ContextBudgetExceeded) else list(context.source_ids.get("memory", [])),
+            "recent_message_ids": [] if isinstance(_generation_error, ContextBudgetExceeded) else list(context.source_ids.get("recent", [])),
+            "fact_ids": [] if isinstance(_generation_error, ContextBudgetExceeded) else list(context.source_ids.get("facts", [])),
             "policy": {
                 "input_allowed": input_policy.allowed,
                 "input_policies": list(input_policy.applied_policies),

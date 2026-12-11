@@ -111,8 +111,10 @@ class ContextComposer:
         include_motivations: bool = True,
         include_timeline: bool = True,
         include_synthesis: bool = True,
+        compact_context: bool = False,
     ):
         self.max_tokens = max_tokens
+        self.compact_context = compact_context
         self.include_identity = include_identity
         self.include_identity_evolution = include_identity_evolution
         self.include_memory = include_memory
@@ -331,7 +333,11 @@ class ContextComposer:
             "- Do not guess GitHub repository names based on the current working directory.\n"
         )
 
-        ctx.runtime_directives_block = "".join(parts)
+        if self.compact_context:
+            from .context_compact import COMPACT_DIRECTIVES
+            ctx.runtime_directives_block = COMPACT_DIRECTIVES
+        else:
+            ctx.runtime_directives_block = "".join(parts)
 
         if user_profile:
             ctx.user_knowledge_block = user_profile.to_prompt_block()
@@ -416,7 +422,10 @@ class ContextComposer:
         if evidence_results:
             ctx.evidence_footer_block = self._render_evidence_footer(evidence_results)
 
-        if self.max_tokens > 0:
+        # Compact projection preserves complete selected records. Its budget
+        # is checked against the assembled request by the runtime, not by
+        # cutting policy or evidence strings at arbitrary character offsets.
+        if self.max_tokens > 0 and not self.compact_context:
             self.apply_budget(ctx, self.max_tokens)
         return ctx
 
@@ -575,11 +584,23 @@ class ContextComposer:
             for f in active_facts:
                 confidence_pct = int(f.confidence * 100)
                 reinforced = f" (reinforced {f.times_reinforced}x)" if f.times_reinforced > 0 else ""
+                label = f"{f.domain.value}/{f.field}" if self.compact_context else f.field
                 add_fact_line(
                     f,
-                    f"  - {f.field}: {f.value} "
+                    f"  - {label}: {f.value} "
                     f"[confidence: {confidence_pct}%{reinforced}]",
                 )
+
+        # The canonical listing already contains every active fact, including
+        # its full value. Domain-specific repeats below are presentation only.
+        if self.compact_context:
+            if ctx is not None:
+                for fact_id, line in marks.items():
+                    ctx.source_ids.setdefault("facts", []).append(fact_id)
+                    ctx._fact_offsets.append(
+                        (fact_id, sum(len(text) for text in lines[:line]) + line - 1)
+                    )
+            return "\n".join(lines) if has_any else ""
 
         prefs = fact_store.by_domain(FactDomain.PREFERENCE)
         active_prefs = [f for f in prefs if f.status.value == "active"]

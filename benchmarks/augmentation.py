@@ -72,13 +72,14 @@ def model_digest(model: str) -> str:
     raise RuntimeError(f"Exact model tag {model!r} unavailable in local Ollama; specify tag shown by ollama list")
 
 
-def run_arm(case: dict, arm: str, model: str, root: Path, timeout: int) -> dict:
+def run_arm(case: dict, arm: str, model: str, root: Path, timeout: int,
+            context_profile: str = "legacy") -> dict:
     import httpx
     from openai import OpenAI
     started = time.monotonic()
     workspace = root / "workspace"
     workspace.mkdir(parents=True)
-    calls, outputs, stages, evidence = [], [], [], []
+    calls, outputs, stages, evidence, context_measurements = [], [], [], [], []
     error = None
     rt = None
     output = ""
@@ -112,7 +113,8 @@ def run_arm(case: dict, arm: str, model: str, root: Path, timeout: int) -> dict:
                                 think=False, prefer_legacy_tools=False)
         adapter._client = client
         instance = IdentityRuntime(adapter=adapter, storage=JSONFileBackend(str(root / "store")),
-                                   max_context_tokens=1024, max_tools_per_request=2)
+                                   max_context_tokens=1024, max_tools_per_request=2,
+                                   compact_context=context_profile == "compact")
         # Fixed runtime only. No autonomous code/capability evolution during measurement.
         instance.prometheus = None
         if fresh:
@@ -148,6 +150,7 @@ def run_arm(case: dict, arm: str, model: str, root: Path, timeout: int) -> dict:
                         outputs.append(response.output)
                         evidence.append(response.metadata.get("capability_results", []))
                         generation = response.metadata.get("generation_provenance", {})
+                        context_measurements.append(generation.get("context_measurement", {}))
                         if not response.policy_passed or generation.get("generation_mode") == "unavailable":
                             raise RuntimeError("runtime reported failed policy or unavailable generation")
                     output = outputs[-1]
@@ -178,7 +181,8 @@ def run_arm(case: dict, arm: str, model: str, root: Path, timeout: int) -> dict:
               else None)
     return dict(arm=arm, success=passed, seconds=elapsed, provider_calls=len(calls),
                 token_usage=tokens, provider_receipts=calls, turn_seconds=stages, outputs=outputs,
-                capability_evidence=evidence, error=error, file_sha256=file_sha)
+                capability_evidence=evidence, error=error, file_sha256=file_sha,
+                context_measurements=context_measurements)
 
 
 def percentile(values, fraction):
@@ -251,6 +255,7 @@ def main():
     run.add_argument("--per-family",type=int,default=70)
     run.add_argument("--batch",type=int,default=12)
     run.add_argument("--timeout",type=int,default=60)
+    run.add_argument("--context-profile",choices=("legacy","compact"),default="legacy")
     report = sub.add_parser("analyze")
     report.add_argument("--out",required=True,type=Path)
     args = parser.parse_args()
@@ -265,6 +270,7 @@ def main():
         manifest = dict(model=args.model, model_digest=digest, commit=revision, seed=args.seed,
                         per_family=args.per_family, timeout=args.timeout, cases=cases(args.seed,args.per_family),
                         configuration={"host": HOST, "max_output_tokens":128, "idos_context_tokens":1024,
+                                       "context_profile":args.context_profile,
                                        "idos_tool_rounds":2,"think":False,"temperature":0,"evolution":False,
                                        "restart":"new runtime instance, same process"})
         path.mkdir(parents=True,exist_ok=True)
@@ -285,7 +291,8 @@ def main():
             arms = {}
             with tempfile.TemporaryDirectory(prefix="idos-augmentation-") as tmp:
                 for arm in order:
-                    arms[arm] = run_arm(case, arm, args.model, Path(tmp)/arm, args.timeout)
+                    arms[arm] = run_arm(case, arm, args.model, Path(tmp)/arm, args.timeout,
+                                         context_profile=args.context_profile)
             row = dict(case_id=case["id"], family=case["family"], order=order, arms=arms, model_digest=digest)
             dest = path/"pairs"/(case["id"]+".json")
             temp = dest.with_suffix(".tmp")
