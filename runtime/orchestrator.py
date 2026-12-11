@@ -1092,15 +1092,12 @@ class IdentityRuntime:
 
             cap_id = skill_name.split(".", 1)[0]
 
-            # Extract flat arguments directly for Llama 3 native parser
-            params = {}
-            for k, v in args.items():
-                if k not in ("task", "params"):
-                    params[k] = v
-            if "params" in args and isinstance(args["params"], dict):
-                params.update(args["params"])
-
+            # Repair only a single, unambiguous provider wrapper. In particular,
+            # a nested path must never silently override an explicit flat path.
             try:
+                from core.capabilities.contracts import recover_unambiguous_tool_envelope
+                skill = self.capability_registry.get_skill(identity.id, skill_name)
+                params = recover_unambiguous_tool_envelope(skill.input_schema, args) if skill else args
                 params = resolve_sensitive_parameters(params, merged_secrets, skill_name)
                 result = self.capability_registry.call(
                     identity.id,

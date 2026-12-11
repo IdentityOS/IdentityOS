@@ -199,3 +199,25 @@ def _validate_value(name: str, value: Any, schema: dict[str, Any]) -> None:
             raise CapabilityContractError(
                 f"parameter '{name}' must contain at most {schema['maxLength']} character(s)"
             )
+
+def recover_unambiguous_tool_envelope(
+    schema: dict[str, Any], params: dict[str, Any]
+) -> dict[str, Any]:
+    """Recover a single extra wrapper only when its payload matches a strict schema.
+
+    Preserve valid flat arguments, including declared "params", "parameters"
+    or "task" fields. Never merge competing representations, guess missing
+    fields or discard an unexpected key. Invalid arguments remain invalid and
+    are rejected by the registry.
+    """
+    if schema.get("additionalProperties", True) is not False or len(params) != 1:
+        return params
+    name, inner = next(iter(params.items()))
+    if (name not in ("params", "parameters") or name in schema.get("properties", {})
+            or not isinstance(inner, dict)):
+        return params
+    try:
+        validate_parameters(schema, normalize_parameters(schema, inner))
+    except CapabilityContractError:
+        return params
+    return dict(inner)
