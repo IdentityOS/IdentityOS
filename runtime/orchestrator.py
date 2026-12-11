@@ -184,6 +184,18 @@ class InteractionResponse:
     timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
 
+def _evidence_detail(data: Any) -> str:
+    """Render the concrete effect of a successful capability without trusting prose."""
+    if not isinstance(data, dict):
+        return ""
+    parts = []
+    for key in ("path", "bytes_written", "url", "id", "rows", "count", "exit_code"):
+        value = data.get(key)
+        if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+            parts.append(f"{key}={value}")
+    return " ".join(parts[:2])[:120]
+
+
 def _serialize_tool_result(data: Any, max_chars: int) -> str:
     """Serialize a capability result without allowing it to consume the next prompt.
 
@@ -1111,6 +1123,7 @@ class IdentityRuntime:
                     "success": success, "confidence": 1.0 if success else 0.0,
                     "duration_ms": duration_ms,
                     "error": {"message": err_msg} if err_msg else None,
+                    "detail": _evidence_detail(data) if success else "",
                 })
                 if success:
                     # Consume used secret references from session store
@@ -1446,8 +1459,9 @@ class IdentityRuntime:
                 conf = ev["confidence"]
                 label = "verified" if conf >= 0.8 else "sourced" if conf >= 0.5 else "inferred"
                 err = f" — {ev['error']['message'][:200]}" if ev.get("error") else ""
+                detail = f" — {ev['detail']}" if ev.get("detail") else ""
                 skill_label = ev["action"] if ev["action"].startswith(f"{ev['capability']}.") else f"{ev['capability']}.{ev['action']}"
-                footer_lines.append(f"  {status} `{skill_label}` — {label} ({conf:.1f}) — {ev['duration_ms']:.0f}ms{err}")
+                footer_lines.append(f"  {status} `{skill_label}` — {label} ({conf:.1f}) — {ev['duration_ms']:.0f}ms{detail}{err}")
             footer_lines.append("---")
             final_output += "\n".join(footer_lines)
 

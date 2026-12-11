@@ -447,7 +447,7 @@ class OpenAIAdapter(BaseAdapter):
         identity: Any,
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
-        retries: int = 1,
+        retries: int = 2,
         **kwargs
     ) -> str:
         # Extract execute_tool from kwargs so it doesn't crash the OpenAI client API
@@ -534,8 +534,11 @@ class OpenAIAdapter(BaseAdapter):
                     msg_lower = msg.lower()
                     if "rate limit" in msg_lower or "429" in msg:
                         if attempt < retries:
-                            wait = 2 ** attempt * 5
-                            logger.warning("Rate limited, retrying in %ds...", wait)
+                            # One short retry keeps single-provider use viable;
+                            # long exponential sleeps made interactive failover
+                            # wait 30s before trying a healthy provider.
+                            wait = min(2.0, float(attempt))
+                            logger.warning("Rate limited, retrying in %.1fs...", wait)
                             _time.sleep(wait)
                         continue
                     # Providers reject oversized requests (413 / token-budget

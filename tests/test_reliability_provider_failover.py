@@ -57,8 +57,8 @@ def run_probe():
                 response = runtime.process(InteractionRequest(identity_id="provider-test", user_input="Hello."))
                 assert "local failover succeeded" in response.output
                 assert response.metadata["generation_provenance"]["model"] == "working"
-                assert calls == ["exhausted", "working"]
-                assert delays == []
+                assert calls == ["exhausted", "exhausted", "working"]
+                assert delays == [1.0]
             finally:
                 runtime.shutdown()
         finally:

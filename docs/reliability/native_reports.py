@@ -74,6 +74,7 @@ def worker(model):
     import httpx
     from openai import OpenAI
     from adapters.openai_adapter import OpenAIAdapter
+    from core.goals import Goal, GoalPriority, GoalScope
     from core.identity import create_identity
     from core.memory import MemoryFragment
     from runtime.orchestrator import IdentityRuntime, InteractionRequest
@@ -136,6 +137,13 @@ def worker(model):
             episode = MemoryFragment(identity_id="lab", user_id=owner, session_id="previous", content=content)
             rt.memory_store.add(episode)
             store.save_memory("lab", episode.to_dict())
+        rt.goal_engine.add(Goal(
+            title="Finish the report",
+            description=("Read unfinished-report.csv and write completed-report.csv with the identical rows. "
+                         "Do not modify the original."),
+            scope=GoalScope.PERSISTENT, priority=GoalPriority.HIGH,
+            metadata={"identity_id": "lab"},
+        ))
         for cap in ("filesystem", "file_tools"):
             rt.capability_registry.install("lab", cap, config={"allowed_roots": [os.environ.get("WORK_DIR", "/work")]})
         rt.capability_registry.grant("lab", "file_tools", "filesystem:write")
