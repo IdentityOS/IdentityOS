@@ -46,3 +46,11 @@ isolated "$R/summarize_reports.py" --out "$W/scores" "$W/reports" "$W/cross"
 ```
 
 The `--context-tokens 4000` configuration reproduces the initial transport attempt. The cross-runtime parent never mounts the original IdentityOS installation into Ouroboros. Its input is the publicly synthetic portable archive. The model-visible tool workspace contains the disposable draft; expected answers and scorer are outside it.
+
+The exploratory native IdentityOS cohort uses the alternate model throughout. It does not fill any of the primary cohort's blocked pairs:
+
+```sh
+isolated "$R/report_trials.py" --repo "$W/candidate" --context-tokens 1200 \
+  --primary-model llama3.2:1b --skip-swap --out "$W/llama"
+isolated "$R/summarize_reports.py" --out "$W/llama-scores" "$W/llama"
+```

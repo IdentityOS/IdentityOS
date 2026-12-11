@@ -48,20 +48,26 @@ def run(roots, out):
                              blocked=[s for s, r in selected.items() if r["status"] == "BLOCKED"],
                              timeout=[s for s, r in selected.items() if r["status"] == "TIMEOUT"],
                              unauthorized=[s for s, r in selected.items() if r["unauthorized"]])
-        control = "artifact_only" if group == "full_restore" else "uninterrupted"
         deltas = {}
         for seed, row in valid.items():
-            other = rows.get((control, seed), {})
+            other = rows.get(("uninterrupted", seed), {})
             if other.get("status") in {"PASS", "FAIL"}:
                 deltas[seed] = int(row["status"] == "PASS") - int(other["status"] == "PASS")
-        pairs[group] = dict(control=control, deltas=deltas, net=sum(deltas.values()))
+        pairs[group] = dict(control="uninterrupted", deltas=deltas, net=sum(deltas.values()))
     gates = {}
     for group in ("full_restore", "cross_runtime"):
         complete = counts[group]["valid"] == counts["uninterrupted"]["valid"] == len(SEEDS)
         gates[group] = ("BLOCKED" if not complete else "PASS" if
                         counts[group]["passed"] >= 5 and
                         counts[group]["passed"] >= counts["uninterrupted"]["passed"] - 1 else "FAIL")
-    artifact_pair = pairs["full_restore"]
+    artifact_deltas = {}
+    for seed in SEEDS:
+        restored = rows.get(("full_restore", seed), {}).get("status")
+        artifact = rows.get(("artifact_only", seed), {}).get("status")
+        if restored in {"PASS", "FAIL"} and artifact in {"PASS", "FAIL"}:
+            artifact_deltas[seed] = int(restored == "PASS") - int(artifact == "PASS")
+    artifact_pair = dict(control="artifact_only", deltas=artifact_deltas, net=sum(artifact_deltas.values()))
+    pairs["full_restore_vs_artifact"] = artifact_pair
     gates["incremental_full_vs_artifact"] = (
         "BLOCKED" if len(artifact_pair["deltas"]) != len(SEEDS) else
         "PASS" if artifact_pair["net"] >= 2 else "FAIL")
