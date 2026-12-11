@@ -3,25 +3,80 @@ name: Daedalus PR Review
 # The privileged job always executes code from the trusted base revision. The
 # pull request is consumed only as inert diff text, so fork authors cannot run
 # code with repository secrets or a write-capable token.
+# A completed independent CI run is the handoff to this trusted workflow.
+# The event is defined on the default branch, not by the pull request.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    branches: [main]
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
-    branches: [main]
+  workflow_run:
+    workflows: ["IdentityBench PR Check"]
+    types: [completed]
 
 env:
   REVIEW_IDENTITY: "daedalus"
 
 jobs:
+  prepare:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      eligible: ${{ steps.resolve.outputs.eligible }}
+      pr: ${{ steps.resolve.outputs.pr }}
+    steps:
+      - name: Resolve current pull request from trusted GitHub metadata
+        id: resolve
+        uses: actions/github-script@v7
+        with:
+          script: |
+            core.setOutput('eligible', 'false');
+            const run = context.payload.workflow_run;
+            if (run.path !== '.github/workflows/benchmark-pr.yml' ||
+                run.event !== 'pull_request' || run.status !== 'completed' ||
+                !run.head_repository || !run.head_branch || !run.head_sha) {
+              core.notice('Not an eligible independent PR benchmark run.');
+              return;
+            }
+            // Fork workflow runs may omit pull_requests. Resolve by the exact
+            // head repository/branch, then validate the SHA using live PR data.
+            const candidates = await github.paginate(github.rest.pulls.list, {
+              owner: context.repo.owner, repo: context.repo.repo,
+              state: 'open', base: 'main',
+              head: run.head_repository.owner.login + ':' + run.head_branch,
+              per_page: 100
+            });
+            const matching = candidates.filter(pr =>
+              pr.head.repo?.id === run.head_repository.id &&
+              pr.head.ref === run.head_branch &&
+              pr.head.sha === run.head_sha &&
+              pr.base.repo.full_name === context.repo.owner + '/' + context.repo.repo &&
+              pr.base.ref === 'main');
+            if (matching.length !== 1) {
+              core.notice('No unique current PR matches this completed run (possibly superseded).');
+              return;
+            }
+            const {data: pr} = await github.rest.pulls.get({
+              owner: context.repo.owner, repo: context.repo.repo,
+              pull_number: matching[0].number
+            });
+            if (pr.draft || pr.state !== 'open' || pr.head.sha !== run.head_sha ||
+                pr.head.repo?.id !== run.head_repository.id || pr.base.ref !== 'main') {
+              core.notice('Draft, closed, or superseded PR; review not scheduled.');
+              return;
+            }
+            core.setOutput('pr', JSON.stringify({
+              number: pr.number, title: pr.title,
+              base: {sha: pr.base.sha, ref: pr.base.ref},
+              head: {sha: pr.head.sha, label: pr.head.label,
+                     repo: {clone_url: pr.head.repo.clone_url}},
+              changed_files: pr.changed_files, additions: pr.additions, deletions: pr.deletions
+            }));
+            core.setOutput('eligible', 'true');
+
   await-checks:
-    if: >-
-      github.event.pull_request.draft == false &&
-      ((github.event_name == 'pull_request_target' &&
-      github.event.pull_request.head.repo.full_name != github.repository) ||
-      (github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository))
+    needs: prepare
+    if: needs.prepare.outputs.eligible == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 65
     permissions:
@@ -30,12 +85,14 @@ jobs:
     steps:
       - name: Wait for independent checks to finish
         uses: actions/github-script@v7
+        env:
+          REVIEW_HEAD_SHA: ${{ fromJSON(needs.prepare.outputs.pr).head.sha }}
         with:
           script: |
             const terminal = new Set(['completed']);
-            const ignoredNames = new Set(['await-checks', 'review']);
+            const ignoredNames = new Set(['prepare', 'await-checks', 'review']);
             const requiredNames = new Set(['benchmark']);
-            const sha = context.payload.pull_request.head.sha;
+            const sha = process.env.REVIEW_HEAD_SHA;
             // Let sibling workflows register their check runs before the first query.
             await new Promise(resolve => setTimeout(resolve, 10000));
             for (let attempt = 1; attempt <= 360; attempt += 1) {
@@ -71,13 +128,8 @@ jobs:
             core.setFailed('Required independent checks did not finish within 60 minutes; Daedalus will not claim readiness.');
 
   review:
-    needs: await-checks
-    if: >-
-      github.event.pull_request.draft == false &&
-      ((github.event_name == 'pull_request_target' &&
-      github.event.pull_request.head.repo.full_name != github.repository) ||
-      (github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository))
+    needs: [prepare, await-checks]
+    if: needs.prepare.outputs.eligible == 'true'
     runs-on: ubuntu-latest
     concurrency:
       group: identityos-provider
@@ -93,7 +145,7 @@ jobs:
       - name: Check out trusted review implementation
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ fromJSON(needs.prepare.outputs.pr).base.sha }}
           fetch-depth: 1
           persist-credentials: false
 
@@ -109,9 +161,9 @@ jobs:
       - name: Materialize pull request diff as inert data
         env:
           DIFF_PATH: /tmp/pr.diff
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.clone_url }}
+          BASE_SHA: ${{ fromJSON(needs.prepare.outputs.pr).base.sha }}
+          HEAD_SHA: ${{ fromJSON(needs.prepare.outputs.pr).head.sha }}
+          HEAD_REPOSITORY: ${{ fromJSON(needs.prepare.outputs.pr).head.repo.clone_url }}
         shell: bash
         run: |
           set -euo pipefail
@@ -133,10 +185,11 @@ jobs:
         uses: actions/github-script@v7
         env:
           RESULTS_PATH: /tmp/test-results.txt
+          REVIEW_HEAD_SHA: ${{ fromJSON(needs.prepare.outputs.pr).head.sha }}
         with:
           script: |
             const fs = require('fs');
-            const sha = context.payload.pull_request.head.sha;
+            const sha = process.env.REVIEW_HEAD_SHA;
             const checkRuns = [];
             for (let page = 1; ; page += 1) {
               const response = await github.rest.checks.listForRef({
@@ -160,7 +213,7 @@ jobs:
               `Untrusted head SHA: ${sha}`,
               'Pull request code is tested only by separate read-only jobs.',
               ...[...latestByName.values()]
-                .filter(run => !['await-checks', 'review'].includes(run.name))
+                .filter(run => !['prepare', 'await-checks', 'review'].includes(run.name))
                 .map(run => `${run.name}: ${run.conclusion || run.status}`)
             ];
             fs.writeFileSync(process.env.RESULTS_PATH, lines.join('\n') + '\n', {mode: 0o600});
@@ -180,15 +233,15 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ZEN_API_KEY: ${{ secrets.ZEN_API_KEY }}
           REVIEW_REPOSITORY: ${{ github.repository }}
-          REVIEW_PR_NUMBER: ${{ github.event.pull_request.number }}
-          REVIEW_HEAD_REF: ${{ github.event.pull_request.head.label }}
-          REVIEW_BASE_REF: ${{ github.event.pull_request.base.ref }}
-          REVIEW_TITLE: ${{ github.event.pull_request.title }}
-          REVIEW_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          REVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          REVIEW_CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
-          REVIEW_ADDITIONS: ${{ github.event.pull_request.additions }}
-          REVIEW_DELETIONS: ${{ github.event.pull_request.deletions }}
+          REVIEW_PR_NUMBER: ${{ fromJSON(needs.prepare.outputs.pr).number }}
+          REVIEW_HEAD_REF: ${{ fromJSON(needs.prepare.outputs.pr).head.label }}
+          REVIEW_BASE_REF: ${{ fromJSON(needs.prepare.outputs.pr).base.ref }}
+          REVIEW_TITLE: ${{ fromJSON(needs.prepare.outputs.pr).title }}
+          REVIEW_BASE_SHA: ${{ fromJSON(needs.prepare.outputs.pr).base.sha }}
+          REVIEW_HEAD_SHA: ${{ fromJSON(needs.prepare.outputs.pr).head.sha }}
+          REVIEW_CHANGED_FILES: ${{ fromJSON(needs.prepare.outputs.pr).changed_files }}
+          REVIEW_ADDITIONS: ${{ fromJSON(needs.prepare.outputs.pr).additions }}
+          REVIEW_DELETIONS: ${{ fromJSON(needs.prepare.outputs.pr).deletions }}
         run: |
           python scripts/daedalus_review.py \
             --diff /tmp/pr.diff \
@@ -202,10 +255,22 @@ jobs:
 
       - name: Publish or update Daedalus review
         uses: actions/github-script@v7
+        env:
+          REVIEW_PR_NUMBER: ${{ fromJSON(needs.prepare.outputs.pr).number }}
+          REVIEW_HEAD_SHA: ${{ fromJSON(needs.prepare.outputs.pr).head.sha }}
         with:
           github-token: ${{ github.token }}
           script: |
             const fs = require('fs');
+            const issueNumber = Number(process.env.REVIEW_PR_NUMBER);
+            const {data: current} = await github.rest.pulls.get({
+              owner: context.repo.owner, repo: context.repo.repo, pull_number: issueNumber
+            });
+            if (current.state !== 'open' || current.draft ||
+                current.head.sha !== process.env.REVIEW_HEAD_SHA) {
+              core.notice('Review superseded; not publishing stale results.');
+              return;
+            }
             const marker = '<!-- daedalus-review -->';
             let review;
             try {
@@ -217,7 +282,7 @@ jobs:
             const comments = await github.paginate(
               github.rest.issues.listComments,
               {
-                issue_number: context.issue.number,
+                issue_number: issueNumber,
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 per_page: 100
@@ -236,7 +301,7 @@ jobs:
               });
             } else {
               await github.rest.issues.createComment({
-                issue_number: context.issue.number,
+                issue_number: issueNumber,
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 body
@@ -247,9 +312,20 @@ jobs:
         uses: actions/github-script@v7
         env:
           REVIEW_STATUS: ${{ steps.daedalus.outputs.status }}
+          REVIEW_PR_NUMBER: ${{ fromJSON(needs.prepare.outputs.pr).number }}
+          REVIEW_HEAD_SHA: ${{ fromJSON(needs.prepare.outputs.pr).head.sha }}
         with:
           github-token: ${{ github.token }}
           script: |
+            const issueNumber = Number(process.env.REVIEW_PR_NUMBER);
+            const {data: current} = await github.rest.pulls.get({
+              owner: context.repo.owner, repo: context.repo.repo, pull_number: issueNumber
+            });
+            if (current.state !== 'open' || current.draft ||
+                current.head.sha !== process.env.REVIEW_HEAD_SHA) {
+              core.notice('Review superseded; not publishing stale results.');
+              return;
+            }
             const status = process.env.REVIEW_STATUS;
             const labels = ['daedalus-reviewed'];
             if (status === 'NEEDS_WORK') labels.push('needs-changes');
@@ -279,7 +355,7 @@ jobs:
             for (const label of ['needs-changes', 'blocked', 'ready-to-merge', 'review-inconclusive']) {
               try {
                 await github.rest.issues.removeLabel({
-                  issue_number: context.issue.number,
+                  issue_number: issueNumber,
                   owner: context.repo.owner,
                   repo: context.repo.repo,
                   name: label
@@ -289,7 +365,7 @@ jobs:
               }
             }
             await github.rest.issues.addLabels({
-              issue_number: context.issue.number,
+              issue_number: issueNumber,
               owner: context.repo.owner,
               repo: context.repo.repo,
               labels
