@@ -1,8 +1,7 @@
 name: IdentityBench PR Check
 
-# Fork code is always tested without provider credentials. A real model score
-# is produced only for trusted repository refs and is never synthesized when a
-# provider run is unavailable.
+# PR and main pushes run deterministic tests. Provider smoke is explicit;
+# scheduled and paired provider workflows retain their own gates.
 
 on:
   pull_request:
@@ -21,20 +20,20 @@ env:
   GROQ_MODEL: "openai/gpt-oss-20b"
   BENCHMARK_MODEL_KEY: "gpt-oss-20b"
   BENCHMARK_BASELINE_REF: ${{ github.event_name == 'pull_request' && github.base_ref || github.event_name == 'workflow_dispatch' && github.event.repository.default_branch || github.ref_name }}
-  CAN_RUN_PROVIDER_BENCHMARK: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+  CAN_RUN_PROVIDER_BENCHMARK: ${{ github.event_name == 'workflow_dispatch' }}
 
 concurrency:
-  group: identityos-provider
+  group: ${{ github.event_name == 'workflow_dispatch' && 'identityos-provider' || format('identityos-tests-{0}', github.event.pull_request.number || github.ref) }}
   cancel-in-progress: false
   queue: max
 
 jobs:
   benchmark:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     permissions:
       contents: read
       checks: write
-      pull-requests: write
 
     steps:
       - uses: actions/checkout@v4
@@ -76,11 +75,6 @@ jobs:
         run: |
           set -o pipefail
           python -m pytest tests/ -v --tb=short 2>&1 | tee test-results.txt
-
-      - name: Run integration tests
-        run: |
-          set -o pipefail
-          python -m pytest tests/test_runtime_pipeline.py -v --tb=short 2>&1 | tee integration-results.txt
 
       - name: Run IdentityBench smoke suite
         if: env.CAN_RUN_PROVIDER_BENCHMARK == 'true'
@@ -133,47 +127,7 @@ jobs:
             regression-check.txt
             benchmark-failure-state/
             test-results.txt
-            integration-results.txt
             .identitybench/
-
-      - name: Comment benchmark summary on PR
-        if: always() && !cancelled() && github.event_name == 'pull_request' && env.CAN_RUN_PROVIDER_BENCHMARK == 'true'
-        uses: actions/github-script@v7
-        env:
-          BENCHMARK_OUTCOME: ${{ steps.benchmark-runtime.outcome }}
-        with:
-          script: |
-            const fs = require('fs');
-            let summary = '';
-            try {
-              const results = fs.readFileSync('benchmark-results.txt', 'utf8');
-              summary = '## IdentityBench Results\n```\n' + results.slice(-1500) + '\n```\n';
-            } catch(e) {
-              summary = '## IdentityBench Results\n_Benchmark output unavailable._\n';
-            }
-            if (process.env.BENCHMARK_OUTCOME !== 'success') {
-              summary += '\n_Provider benchmark failed after its bounded retry. No score or champion promotion is claimed; failure evidence is attached to the workflow run._\n';
-            }
-            try {
-              const report = fs.readFileSync('benchmark-report.md', 'utf8');
-              const lines = report.split('\n').slice(0, 40).join('\n');
-              summary += '\n### Report Excerpt\n' + lines;
-            } catch(e) {}
-            try {
-              const endurance = fs.readFileSync('endurance-report.md', 'utf8');
-              const lines = endurance.split('\n').slice(0, 28).join('\n');
-              summary += '\n### Endurance Health\n' + lines;
-            } catch(e) {}
-            try {
-              const comparison = fs.readFileSync('regression-check.txt', 'utf8');
-              summary += '\n### Verified Observed Champion Comparison\n```\n' + comparison.slice(-2000) + '\n```\n';
-            } catch(e) {}
-            github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: summary
-            });
 
       - name: Report benchmark runtime failure after preserving evidence
         if: always() && env.CAN_RUN_PROVIDER_BENCHMARK == 'true' && steps.benchmark-runtime.outcome == 'failure'
@@ -181,13 +135,12 @@ jobs:
           echo "::error::Provider benchmark failed after a bounded clean-state retry; raw evidence was preserved."
           exit 1
 
-      - name: Explain fork benchmark boundary
-        if: github.event_name == 'pull_request' && env.CAN_RUN_PROVIDER_BENCHMARK != 'true'
+      - name: Record deterministic-only result
+        if: always() && !cancelled() && env.CAN_RUN_PROVIDER_BENCHMARK != 'true'
         run: |
           {
             echo "## Provider benchmark intentionally not executed"
             echo
-            echo "This pull request originates from a fork. GitHub correctly withholds provider credentials from untrusted code."
-            echo "Unit and integration tests above are authoritative for this job; no benchmark score or champion promotion is claimed."
-            echo "A maintainer can push the reviewed commit to a trusted repository branch and run this workflow manually with target_ref."
+            echo "This event runs deterministic tests. No provider score or champion promotion is claimed."
+            echo "Maintainers can benchmark a reviewed ref via workflow_dispatch."
           } >> "$GITHUB_STEP_SUMMARY"
