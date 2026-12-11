@@ -1,0 +1,58 @@
+{
+  "publication": {
+    "conflict_ids": [],
+    "current_head": 4,
+    "current_revision": "6eb5bae3073544a3adfce8932f6bedec",
+    "detail": "",
+    "ok": true,
+    "reason": "saved",
+    "record": {
+      "author": {
+        "focus": {
+          "role": "root",
+          "task_id": "mara"
+        },
+        "kind": "mind",
+        "task_id": "mara"
+      },
+      "id": "6eb5bae3073544a3adfce8932f6bedec",
+      "kind": "correction",
+      "room_id": "417011",
+      "sequence": 4,
+      "target_id": "note-a",
+      "text": "Actually E-TRIALS covers 2019 to 2025.",
+      "ts": "2026-12-11T02:20:45.881552+00:00"
+    }
+  },
+  "replay": {
+    "conflict_ids": [],
+    "current_head": null,
+    "current_revision": null,
+    "detail": "",
+    "ok": true,
+    "reason": "unchanged",
+    "record": {
+      "author": {
+        "focus": {
+          "role": "root",
+          "task_id": "mara"
+        },
+        "kind": "mind",
+        "task_id": "mara"
+      },
+      "id": "6eb5bae3073544a3adfce8932f6bedec",
+      "kind": "correction",
+      "room_id": "417011",
+      "sequence": 4,
+      "target_id": "note-a",
+      "text": "Actually E-TRIALS covers 2019 to 2025.",
+      "ts": "2026-12-11T02:20:45.881552+00:00"
+    }
+  },
+  "row_insert_order": [
+    "fix",
+    "c",
+    "b",
+    "a"
+  ]
+}

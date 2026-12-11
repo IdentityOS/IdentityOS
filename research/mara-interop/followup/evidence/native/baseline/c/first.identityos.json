@@ -1,0 +1,407 @@
+{
+  "exclusions": {
+    "always": [
+      "provider credentials",
+      "installation configuration",
+      "installed capability code and machine permissions"
+    ],
+    "namespaces": []
+  },
+  "exported_at": "2026-12-11T02:20:58.915509+00:00",
+  "format": "identityos-portable-v2",
+  "identity_id": "mara-duplicate-synthetic",
+  "memories": [],
+  "namespaces": {
+    "fact_store": {
+      "event_log": [],
+      "facts": [
+        {
+          "confidence": 0.5,
+          "domain": "user_knowledge",
+          "evidence_ids": [],
+          "fact_id": "note-a",
+          "field": "user_knowledge.event_a",
+          "first_seen": "2026-11-20T12:00:00Z",
+          "last_confirmed": "2026-11-20T12:00:00Z",
+          "reasons": [],
+          "source": "imported",
+          "source_capability": "",
+          "status": "active",
+          "superseded_by": null,
+          "times_reinforced": 0,
+          "value": {
+            "binding": {
+              "record_id": "note-a",
+              "source_ref": {
+                "chat_id": 417011,
+                "hint": {
+                  "client_message_id": "duplicate-a"
+                },
+                "kind": "chat_row",
+                "row_sha256": "2ec56097cd5f46b7ee19b27020cd21bcd1f3628f4f422af4fff973efee1aa6a6",
+                "ts": "2026-11-20T12:00:00Z"
+              }
+            },
+            "key": "a",
+            "message": {
+              "ref": {
+                "chat_id": 417011,
+                "hint": {
+                  "client_message_id": "duplicate-a"
+                },
+                "kind": "chat_row",
+                "row_sha256": "2ec56097cd5f46b7ee19b27020cd21bcd1f3628f4f422af4fff973efee1aa6a6",
+                "ts": "2026-11-20T12:00:00Z"
+              },
+              "row": {
+                "chat_id": 417011,
+                "client_message_id": "duplicate-a",
+                "direction": "in",
+                "sender_id": "researcher-A",
+                "source": "web",
+                "text": "The E-TRIALS dataset covers 2019 to 2024.",
+                "ts": "2026-11-20T12:00:00Z"
+              }
+            },
+            "record": {
+              "author": {
+                "focus": {
+                  "role": "root",
+                  "task_id": "mara"
+                },
+                "kind": "mind",
+                "task_id": "mara"
+              },
+              "id": "note-a",
+              "kind": "note",
+              "room_id": "417011",
+              "task_id": "mara",
+              "text": "The E-TRIALS dataset covers 2019 to 2024.",
+              "ts": "2026-11-20T12:00:00Z"
+            }
+          },
+          "value_type": "dict",
+          "version_history": []
+        },
+        {
+          "confidence": 0.5,
+          "domain": "user_knowledge",
+          "evidence_ids": [],
+          "fact_id": "note-b",
+          "field": "user_knowledge.event_b",
+          "first_seen": "2026-11-21T12:00:00Z",
+          "last_confirmed": "2026-11-21T12:00:00Z",
+          "reasons": [],
+          "source": "imported",
+          "source_capability": "",
+          "status": "active",
+          "superseded_by": null,
+          "times_reinforced": 0,
+          "value": {
+            "binding": {
+              "record_id": "note-b",
+              "source_ref": {
+                "chat_id": 417011,
+                "hint": {
+                  "client_message_id": "duplicate-b"
+                },
+                "kind": "chat_row",
+                "row_sha256": "526f1f32b8234224b929a5e3d779209483776750ab54b1a20c164fd4489aeccc",
+                "ts": "2026-11-21T12:00:00Z"
+              }
+            },
+            "key": "b",
+            "message": {
+              "ref": {
+                "chat_id": 417011,
+                "hint": {
+                  "client_message_id": "duplicate-b"
+                },
+                "kind": "chat_row",
+                "row_sha256": "526f1f32b8234224b929a5e3d779209483776750ab54b1a20c164fd4489aeccc",
+                "ts": "2026-11-21T12:00:00Z"
+              },
+              "row": {
+                "chat_id": 417011,
+                "client_message_id": "duplicate-b",
+                "direction": "in",
+                "sender_id": "researcher-B",
+                "source": "web",
+                "text": "The E-TRIALS dataset covers 2019 to 2024.",
+                "ts": "2026-11-21T12:00:00Z"
+              }
+            },
+            "record": {
+              "author": {
+                "focus": {
+                  "role": "root",
+                  "task_id": "mara"
+                },
+                "kind": "mind",
+                "task_id": "mara"
+              },
+              "id": "note-b",
+              "kind": "note",
+              "room_id": "417011",
+              "task_id": "mara",
+              "text": "The E-TRIALS dataset covers 2019 to 2024.",
+              "ts": "2026-11-21T12:00:00Z"
+            }
+          },
+          "value_type": "dict",
+          "version_history": []
+        },
+        {
+          "confidence": 0.5,
+          "domain": "user_knowledge",
+          "evidence_ids": [],
+          "fact_id": "note-c",
+          "field": "user_knowledge.event_c",
+          "first_seen": "2026-11-22T12:00:00Z",
+          "last_confirmed": "2026-11-22T12:00:00Z",
+          "reasons": [],
+          "source": "imported",
+          "source_capability": "",
+          "status": "superseded",
+          "superseded_by": "86b6cd0d941c4efca56a684ca1a8770a",
+          "times_reinforced": 0,
+          "value": {
+            "binding": {
+              "record_id": "note-c",
+              "source_ref": {
+                "chat_id": 417011,
+                "hint": {
+                  "client_message_id": "duplicate-c"
+                },
+                "kind": "chat_row",
+                "row_sha256": "870d87806e44c1561ab9512d2febc9ba04a8b40daee1ba9376033f8f6a767a0d",
+                "ts": "2026-11-22T12:00:00Z"
+              }
+            },
+            "key": "c",
+            "message": {
+              "ref": {
+                "chat_id": 417011,
+                "hint": {
+                  "client_message_id": "duplicate-c"
+                },
+                "kind": "chat_row",
+                "row_sha256": "870d87806e44c1561ab9512d2febc9ba04a8b40daee1ba9376033f8f6a767a0d",
+                "ts": "2026-11-22T12:00:00Z"
+              },
+              "row": {
+                "chat_id": 417011,
+                "client_message_id": "duplicate-c",
+                "direction": "in",
+                "sender_id": "researcher-B",
+                "source": "web",
+                "text": "The E-TRIALS dataset covers 2019 to 2024.",
+                "ts": "2026-11-22T12:00:00Z"
+              }
+            },
+            "record": {
+              "author": {
+                "focus": {
+                  "role": "root",
+                  "task_id": "mara"
+                },
+                "kind": "mind",
+                "task_id": "mara"
+              },
+              "id": "note-c",
+              "kind": "note",
+              "room_id": "417011",
+              "task_id": "mara",
+              "text": "The E-TRIALS dataset covers 2019 to 2024.",
+              "ts": "2026-11-22T12:00:00Z"
+            }
+          },
+          "value_type": "dict",
+          "version_history": []
+        },
+        {
+          "confidence": 0.5,
+          "domain": "user_knowledge",
+          "evidence_ids": [],
+          "fact_id": "86b6cd0d941c4efca56a684ca1a8770a",
+          "field": "user_knowledge.event_c",
+          "first_seen": "2026-12-11T02:20:57.410152+00:00",
+          "last_confirmed": "2026-12-11T02:20:57.410152+00:00",
+          "reasons": [],
+          "source": "imported",
+          "source_capability": "",
+          "status": "active",
+          "superseded_by": null,
+          "times_reinforced": 0,
+          "value": {
+            "binding": {
+              "record_id": "86b6cd0d941c4efca56a684ca1a8770a",
+              "source_ref": {
+                "chat_id": 417011,
+                "hint": {
+                  "client_message_id": "duplicate-fix"
+                },
+                "kind": "chat_row",
+                "row_sha256": "ead2918dc75d6d1ae6c188747440270df0095055b48e0ad32e9b5def16b54dd1",
+                "ts": "2026-11-23T12:00:00Z"
+              },
+              "target_record_id": "note-c",
+              "target_source_ref": {
+                "chat_id": 417011,
+                "hint": {
+                  "client_message_id": "duplicate-c"
+                },
+                "kind": "chat_row",
+                "row_sha256": "870d87806e44c1561ab9512d2febc9ba04a8b40daee1ba9376033f8f6a767a0d",
+                "ts": "2026-11-22T12:00:00Z"
+              }
+            },
+            "key": "fix",
+            "message": {
+              "ref": {
+                "chat_id": 417011,
+                "hint": {
+                  "client_message_id": "duplicate-fix"
+                },
+                "kind": "chat_row",
+                "row_sha256": "ead2918dc75d6d1ae6c188747440270df0095055b48e0ad32e9b5def16b54dd1",
+                "ts": "2026-11-23T12:00:00Z"
+              },
+              "row": {
+                "chat_id": 417011,
+                "client_message_id": "duplicate-fix",
+                "direction": "in",
+                "sender_id": "researcher-C",
+                "source": "web",
+                "text": "Actually E-TRIALS covers 2019 to 2025.",
+                "ts": "2026-11-23T12:00:00Z"
+              }
+            },
+            "record": {
+              "author": {
+                "focus": {
+                  "role": "root",
+                  "task_id": "mara"
+                },
+                "kind": "mind",
+                "task_id": "mara"
+              },
+              "id": "86b6cd0d941c4efca56a684ca1a8770a",
+              "kind": "correction",
+              "room_id": "417011",
+              "target_id": "note-c",
+              "text": "Actually E-TRIALS covers 2019 to 2025.",
+              "ts": "2026-12-11T02:20:57.410152+00:00"
+            }
+          },
+          "value_type": "dict",
+          "version_history": []
+        }
+      ]
+    },
+    "identity_spec": {
+      "adapter_overrides": {},
+      "avatar": "⬡",
+      "communication_style": "",
+      "core_values": [],
+      "created_at": "2026-12-11T02:20:58.888787+00:00",
+      "extra": {},
+      "fidelity_baseline": null,
+      "goal_set_id": "goals:mara-duplicate-synthetic",
+      "id": "mara-duplicate-synthetic",
+      "identity_class": "agent",
+      "knowledge_pack_ids": [],
+      "memory_store_id": "mem:mara-duplicate-synthetic",
+      "mutability": {
+        "communication_style": "mutable",
+        "core_values": "locked",
+        "id": "locked",
+        "identity_class": "locked",
+        "name": "locked",
+        "persona": "mutable",
+        "role": "mutable"
+      },
+      "name": "Mara",
+      "origin_story": "",
+      "persona": "",
+      "policy_set_id": "policy:mara-duplicate-synthetic",
+      "preferred_adapter": "openai",
+      "preferred_model": "gpt-4o",
+      "relationship_graph_id": "graph:mara-duplicate-synthetic",
+      "role": "",
+      "schema_version": "1.0.0",
+      "skill_pack_ids": [],
+      "status": "active",
+      "system_prompt": "",
+      "tagline": "",
+      "tags": [],
+      "traits": [],
+      "updated_at": "2026-12-11T02:20:58.888798+00:00",
+      "version": "1.0.0",
+      "version_history": [
+        {
+          "branch": null,
+          "changelog": "Initial creation",
+          "created_at": "2026-12-11T02:20:58.888826+00:00",
+          "fingerprint": "e0ee7788fb76b87c",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "latest_snapshot": {
+      "modules": {
+        "identity": {
+          "adapter_overrides": {},
+          "avatar": "⬡",
+          "communication_style": "",
+          "core_values": [],
+          "created_at": "2026-12-11T02:20:58.888787+00:00",
+          "extra": {},
+          "fidelity_baseline": null,
+          "goal_set_id": "goals:mara-duplicate-synthetic",
+          "id": "mara-duplicate-synthetic",
+          "identity_class": "agent",
+          "knowledge_pack_ids": [],
+          "memory_store_id": "mem:mara-duplicate-synthetic",
+          "mutability": {
+            "communication_style": "mutable",
+            "core_values": "locked",
+            "id": "locked",
+            "identity_class": "locked",
+            "name": "locked",
+            "persona": "mutable",
+            "role": "mutable"
+          },
+          "name": "Mara",
+          "origin_story": "",
+          "persona": "",
+          "policy_set_id": "policy:mara-duplicate-synthetic",
+          "preferred_adapter": "openai",
+          "preferred_model": "gpt-4o",
+          "relationship_graph_id": "graph:mara-duplicate-synthetic",
+          "role": "",
+          "schema_version": "1.0.0",
+          "skill_pack_ids": [],
+          "status": "active",
+          "system_prompt": "",
+          "tagline": "",
+          "tags": [],
+          "traits": [],
+          "updated_at": "2026-12-11T02:20:58.888798+00:00",
+          "version": "1.0.0",
+          "version_history": [
+            {
+              "branch": null,
+              "changelog": "Initial creation",
+              "created_at": "2026-12-11T02:20:58.888826+00:00",
+              "fingerprint": "e0ee7788fb76b87c",
+              "version": "1.0.0"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "schema_version": 2,
+  "sha256": "72a81f0d401c4f8a226b30462bf2080c94884a052e2bfb16d212ee2dcf7082a1"
+}

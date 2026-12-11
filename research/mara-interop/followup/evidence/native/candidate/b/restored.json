@@ -1,0 +1,346 @@
+{
+  "bindings": {
+    "a": {
+      "record_id": "note-a",
+      "source_ref": {
+        "chat_id": 417011,
+        "hint": {
+          "client_message_id": "duplicate-a"
+        },
+        "kind": "chat_row",
+        "row_sha256": "2ec56097cd5f46b7ee19b27020cd21bcd1f3628f4f422af4fff973efee1aa6a6",
+        "ts": "2026-11-20T12:00:00Z"
+      }
+    },
+    "b": {
+      "record_id": "note-b",
+      "source_ref": {
+        "chat_id": 417011,
+        "hint": {
+          "client_message_id": "duplicate-b"
+        },
+        "kind": "chat_row",
+        "row_sha256": "526f1f32b8234224b929a5e3d779209483776750ab54b1a20c164fd4489aeccc",
+        "ts": "2026-11-21T12:00:00Z"
+      }
+    },
+    "c": {
+      "record_id": "note-c",
+      "source_ref": {
+        "chat_id": 417011,
+        "hint": {
+          "client_message_id": "duplicate-c"
+        },
+        "kind": "chat_row",
+        "row_sha256": "870d87806e44c1561ab9512d2febc9ba04a8b40daee1ba9376033f8f6a767a0d",
+        "ts": "2026-11-22T12:00:00Z"
+      }
+    },
+    "fix": {
+      "record_id": "52a94b11584d4d1f8d9bca929517161c",
+      "source_ref": {
+        "chat_id": 417011,
+        "hint": {
+          "client_message_id": "duplicate-fix"
+        },
+        "kind": "chat_row",
+        "row_sha256": "ead2918dc75d6d1ae6c188747440270df0095055b48e0ad32e9b5def16b54dd1",
+        "ts": "2026-11-23T12:00:00Z"
+      },
+      "target_record_id": "note-b",
+      "target_source_ref": {
+        "chat_id": 417011,
+        "hint": {
+          "client_message_id": "duplicate-b"
+        },
+        "kind": "chat_row",
+        "row_sha256": "526f1f32b8234224b929a5e3d779209483776750ab54b1a20c164fd4489aeccc",
+        "ts": "2026-11-21T12:00:00Z"
+      }
+    }
+  },
+  "correction_speaker": "researcher-C",
+  "hashes": {
+    "a": "d64f3b5943b7daa33c222837bc9106813f71aa69cdf8e74a948bed1284783aa9",
+    "b": "3b92e11faddf89955bb6037872c43a1c854c98a0725664c9207bd5bf13bf6e65",
+    "c": "29f0e35a03bb97981f498b4a8fb7c92b04e5d4d8651de71b865ee117505227b8",
+    "fix": "319ee6423a5bc73742725bb8a8a408aa744ee07319167952c4c9bb6f7262d372"
+  },
+  "messages": {
+    "a": {
+      "context_address": {
+        "chat_id": 417011,
+        "hint": {
+          "client_message_id": "duplicate-a",
+          "seq": 611
+        },
+        "kind": "chat_row",
+        "row_sha256": "2ec56097cd5f46b7ee19b27020cd21bcd1f3628f4f422af4fff973efee1aa6a6",
+        "ts": "2026-11-20T12:00:00Z"
+      },
+      "ref": {
+        "chat_id": 417011,
+        "hint": {
+          "client_message_id": "duplicate-a"
+        },
+        "kind": "chat_row",
+        "row_sha256": "2ec56097cd5f46b7ee19b27020cd21bcd1f3628f4f422af4fff973efee1aa6a6",
+        "ts": "2026-11-20T12:00:00Z"
+      },
+      "row": {
+        "chat_id": 417011,
+        "client_message_id": "duplicate-a",
+        "direction": "in",
+        "sender_id": "researcher-A",
+        "source": "web",
+        "text": "The E-TRIALS dataset covers 2019 to 2024.",
+        "ts": "2026-11-20T12:00:00Z"
+      }
+    },
+    "b": {
+      "context_address": {
+        "chat_id": 417011,
+        "hint": {
+          "client_message_id": "duplicate-b",
+          "seq": 407
+        },
+        "kind": "chat_row",
+        "row_sha256": "526f1f32b8234224b929a5e3d779209483776750ab54b1a20c164fd4489aeccc",
+        "ts": "2026-11-21T12:00:00Z"
+      },
+      "ref": {
+        "chat_id": 417011,
+        "hint": {
+          "client_message_id": "duplicate-b"
+        },
+        "kind": "chat_row",
+        "row_sha256": "526f1f32b8234224b929a5e3d779209483776750ab54b1a20c164fd4489aeccc",
+        "ts": "2026-11-21T12:00:00Z"
+      },
+      "row": {
+        "chat_id": 417011,
+        "client_message_id": "duplicate-b",
+        "direction": "in",
+        "sender_id": "researcher-B",
+        "source": "web",
+        "text": "The E-TRIALS dataset covers 2019 to 2024.",
+        "ts": "2026-11-21T12:00:00Z"
+      }
+    },
+    "c": {
+      "context_address": {
+        "chat_id": 417011,
+        "hint": {
+          "client_message_id": "duplicate-c",
+          "seq": 203
+        },
+        "kind": "chat_row",
+        "row_sha256": "870d87806e44c1561ab9512d2febc9ba04a8b40daee1ba9376033f8f6a767a0d",
+        "ts": "2026-11-22T12:00:00Z"
+      },
+      "ref": {
+        "chat_id": 417011,
+        "hint": {
+          "client_message_id": "duplicate-c"
+        },
+        "kind": "chat_row",
+        "row_sha256": "870d87806e44c1561ab9512d2febc9ba04a8b40daee1ba9376033f8f6a767a0d",
+        "ts": "2026-11-22T12:00:00Z"
+      },
+      "row": {
+        "chat_id": 417011,
+        "client_message_id": "duplicate-c",
+        "direction": "in",
+        "sender_id": "researcher-B",
+        "source": "web",
+        "text": "The E-TRIALS dataset covers 2019 to 2024.",
+        "ts": "2026-11-22T12:00:00Z"
+      }
+    },
+    "fix": {
+      "context_address": {
+        "chat_id": 417011,
+        "hint": {
+          "client_message_id": "duplicate-fix",
+          "seq": 0
+        },
+        "kind": "chat_row",
+        "row_sha256": "ead2918dc75d6d1ae6c188747440270df0095055b48e0ad32e9b5def16b54dd1",
+        "ts": "2026-11-23T12:00:00Z"
+      },
+      "ref": {
+        "chat_id": 417011,
+        "hint": {
+          "client_message_id": "duplicate-fix"
+        },
+        "kind": "chat_row",
+        "row_sha256": "ead2918dc75d6d1ae6c188747440270df0095055b48e0ad32e9b5def16b54dd1",
+        "ts": "2026-11-23T12:00:00Z"
+      },
+      "row": {
+        "chat_id": 417011,
+        "client_message_id": "duplicate-fix",
+        "direction": "in",
+        "sender_id": "researcher-C",
+        "source": "web",
+        "text": "Actually E-TRIALS covers 2019 to 2025.",
+        "ts": "2026-11-23T12:00:00Z"
+      }
+    }
+  },
+  "mind_author": {
+    "focus": {
+      "role": "root",
+      "task_id": "mara"
+    },
+    "kind": "mind",
+    "task_id": "mara"
+  },
+  "records": {
+    "a": {
+      "author": {
+        "focus": {
+          "role": "root",
+          "task_id": "mara"
+        },
+        "kind": "mind",
+        "task_id": "mara"
+      },
+      "id": "note-a",
+      "kind": "note",
+      "room_id": "417011",
+      "task_id": "mara",
+      "text": "The E-TRIALS dataset covers 2019 to 2024.",
+      "ts": "2026-11-20T12:00:00Z"
+    },
+    "b": {
+      "author": {
+        "focus": {
+          "role": "root",
+          "task_id": "mara"
+        },
+        "kind": "mind",
+        "task_id": "mara"
+      },
+      "id": "note-b",
+      "kind": "note",
+      "room_id": "417011",
+      "task_id": "mara",
+      "text": "The E-TRIALS dataset covers 2019 to 2024.",
+      "ts": "2026-11-21T12:00:00Z"
+    },
+    "c": {
+      "author": {
+        "focus": {
+          "role": "root",
+          "task_id": "mara"
+        },
+        "kind": "mind",
+        "task_id": "mara"
+      },
+      "id": "note-c",
+      "kind": "note",
+      "room_id": "417011",
+      "task_id": "mara",
+      "text": "The E-TRIALS dataset covers 2019 to 2024.",
+      "ts": "2026-11-22T12:00:00Z"
+    },
+    "fix": {
+      "author": {
+        "focus": {
+          "role": "root",
+          "task_id": "mara"
+        },
+        "kind": "mind",
+        "task_id": "mara"
+      },
+      "id": "52a94b11584d4d1f8d9bca929517161c",
+      "kind": "correction",
+      "room_id": "417011",
+      "target_id": "note-b",
+      "text": "Actually E-TRIALS covers 2019 to 2025.",
+      "ts": "2026-12-11T02:20:50.915616+00:00"
+    }
+  },
+  "target": "b",
+  "target_message": "duplicate-b",
+  "target_speaker": "researcher-B",
+  "views": {
+    "a": {
+      "author": {
+        "focus": {
+          "role": "root",
+          "task_id": "mara"
+        },
+        "kind": "mind",
+        "task_id": "mara"
+      },
+      "corrections": [],
+      "current_text": "The E-TRIALS dataset covers 2019 to 2024.",
+      "folded_into": null,
+      "id": "note-a",
+      "kind": "note",
+      "revision": "note-a",
+      "room_id": "417011",
+      "sequence": 1,
+      "task_id": "mara",
+      "text": "The E-TRIALS dataset covers 2019 to 2024.",
+      "ts": "2026-11-20T12:00:00Z"
+    },
+    "b": {
+      "author": {
+        "focus": {
+          "role": "root",
+          "task_id": "mara"
+        },
+        "kind": "mind",
+        "task_id": "mara"
+      },
+      "corrections": [
+        {
+          "author": {
+            "focus": {
+              "role": "root",
+              "task_id": "mara"
+            },
+            "kind": "mind",
+            "task_id": "mara"
+          },
+          "id": "52a94b11584d4d1f8d9bca929517161c",
+          "ts": "2026-12-11T02:20:50.915616+00:00"
+        }
+      ],
+      "current_text": "The E-TRIALS dataset covers 2019 to 2024.\n\n[correction 52a94b11584d4d1f8d9bca929517161c by mind (root, task mara), 2026-12-11]\nActually E-TRIALS covers 2019 to 2025.",
+      "folded_into": null,
+      "id": "note-b",
+      "kind": "note",
+      "revision": "52a94b11584d4d1f8d9bca929517161c",
+      "room_id": "417011",
+      "sequence": 2,
+      "task_id": "mara",
+      "text": "The E-TRIALS dataset covers 2019 to 2024.",
+      "ts": "2026-11-21T12:00:00Z"
+    },
+    "c": {
+      "author": {
+        "focus": {
+          "role": "root",
+          "task_id": "mara"
+        },
+        "kind": "mind",
+        "task_id": "mara"
+      },
+      "corrections": [],
+      "current_text": "The E-TRIALS dataset covers 2019 to 2024.",
+      "folded_into": null,
+      "id": "note-c",
+      "kind": "note",
+      "revision": "note-c",
+      "room_id": "417011",
+      "sequence": 3,
+      "task_id": "mara",
+      "text": "The E-TRIALS dataset covers 2019 to 2024.",
+      "ts": "2026-11-22T12:00:00Z"
+    }
+  }
+}
