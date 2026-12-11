@@ -101,3 +101,68 @@ def test_compact_runtime_dispatches_under_budget_and_records_measurement():
         assert metrics["system_utf8_bytes"] == len(adapter.calls[0].encode())
     finally:
         rt.shutdown()
+
+
+def test_compact_prefers_current_conversation_and_relevant_history():
+    from datetime import datetime, timedelta, timezone
+
+    store = MemoryStore()
+    now = datetime.now(timezone.utc)
+    target = MemoryFragment(identity_id="mara", user_id="alice", session_id="old",
+                            tags=["interaction"], content="Schedule the meeting on approved Tuesday.",
+                            created_at=now-timedelta(days=2))
+    store.add(target)
+    for index in range(4):
+        store.add(MemoryFragment(identity_id="mara", user_id="alice", session_id="other",
+                                 tags=["interaction"], content=f"Unrelated weather archive {index} " + "rain "*100,
+                                 created_at=now-timedelta(minutes=index+1)))
+    current = MemoryFragment(identity_id="mara", user_id="alice", session_id="new",
+                             tags=["interaction"], content="We are working on the calendar.",
+                             created_at=now)
+    store.add(current)
+    kw = dict(identity=IdentitySpec(id="mara", name="Mara"), memory_store=store,
+              user_id="alice", session_id="new", query="Schedule the meeting.")
+    full = ContextComposer(max_tokens=100000).compose(**kw)
+    compact = ContextComposer(max_tokens=100000, compact_context=True).compose(**kw)
+    assert "Unrelated weather archive" in full.memory_block
+    assert "Unrelated weather archive" not in compact.memory_block
+    assert target.content in compact.memory_block and current.content in compact.memory_block
+    assert target.id in compact.source_ids["memory"]
+    assert current.id in compact.source_ids["recent"]
+
+
+def test_compact_follows_visible_links_without_merging_distinct_events():
+    store = MemoryStore()
+    first = MemoryFragment(id="source-one", identity_id="mara", user_id="alice",
+                           session_id="old", content="2025 was approved.")
+    second = MemoryFragment(id="source-two", identity_id="mara", user_id="alice",
+                            session_id="old", content="2025 was approved.")
+    foreign = MemoryFragment(id="foreign", identity_id="mara", user_id="bob",
+                             session_id="old", content="PRIVATE_CANARY")
+    other = MemoryFragment(id="other-identity", identity_id="other", user_id="alice",
+                           session_id="old", content="OTHER_CANARY")
+    record = MemoryFragment(id="task", identity_id="mara", user_id="alice",
+                            session_id="old", content="Finish the report from the linked approvals.",
+                            related_memory_ids=[first.id, second.id, foreign.id, other.id, "missing", first.id])
+    for item in (first, second, foreign, other, record):
+        store.add(item)
+    ctx = ContextComposer(max_tokens=100000, compact_context=True).compose(
+        identity=IdentitySpec(id="mara", name="Mara"), memory_store=store,
+        user_id="alice", session_id="new", query="Finish the report.")
+    assert record.id in ctx.source_ids["memory"]
+    assert first.id in ctx.source_ids["memory"] and second.id in ctx.source_ids["memory"]
+    assert ctx.memory_block.count("2025 was approved.") == 2
+    assert "PRIVATE_CANARY" not in ctx.render() and "OTHER_CANARY" not in ctx.render()
+    assert "foreign" not in ctx.source_ids["memory"]
+    assert "missing" not in ctx.source_ids["memory"]
+
+
+def test_compact_retains_recent_turn_for_elliptical_new_session():
+    store = MemoryStore()
+    previous = MemoryFragment(identity_id="mara", user_id="alice", session_id="old",
+                              tags=["interaction"], content="We were arranging tomorrow's visit.")
+    store.add(previous)
+    ctx = ContextComposer(max_tokens=100000, compact_context=True).compose(
+        identity=IdentitySpec(id="mara", name="Mara"), memory_store=store,
+        user_id="alice", session_id="new", query="Continue.")
+    assert previous.id in ctx.source_ids["recent"]

@@ -696,7 +696,7 @@ class ContextComposer:
 
         def add_fragment(fragment, category, rendered):
             lines.append(rendered)
-            if ctx is not None and fragment.id:
+            if fragment.id:
                 sources.append((category, fragment.id, len(lines)))
 
         # ── 1. WORKING MEMORY (Recent Conversation) ──────────────────────
@@ -709,7 +709,15 @@ class ContextComposer:
             reverse=True
         )
         
-        working_memory = recent_interactions[:4] 
+        if self.compact_context and session_id:
+            # A new task should not inherit four arbitrary prior interactions.
+            # Preserve the current conversation. If it is empty, keep one
+            # recent prior turn for short or elliptical follow-ups; other
+            # previous-session records must compete in historical retrieval.
+            current = [f for f in recent_interactions if f.session_id == session_id]
+            working_memory = current[:4] if current else recent_interactions[:1]
+        else:
+            working_memory = recent_interactions[:4]
         
         if working_memory:
             lines.append("## Recent Conversation (Working Memory)")
@@ -760,6 +768,32 @@ class ContextComposer:
                     lines.append("## Past Conversations (NOT this session)")
                     for _, _, frag in selected:
                         add_fragment(frag, "memory", f"  [{frag.memory_type.value.upper()}] {frag.content}")
+
+        if self.compact_context and sources and top_k > 0:
+            # Follow explicit one-hop links only inside the already authorized
+            # candidate set. Do not infer links from equal content or disclose
+            # an out-of-scope/missing record's existence. This is related
+            # evidence, not proof that a record is authoritative or current.
+            visible = {f.id: f for f in all_frags}
+            included = {id_ for _, id_, _ in sources}
+            related = []
+            for _, id_, _ in list(sources):
+                fragment = visible.get(id_)
+                if fragment is None:
+                    continue
+                for linked_id in fragment.related_memory_ids:
+                    if linked_id in visible and linked_id not in included:
+                        included.add(linked_id)
+                        related.append(visible[linked_id])
+            if related:
+                lines.append("")
+                lines.append("## Linked historical evidence (check dates and corrections)")
+                limit = min(4, top_k)
+                for frag in related[:limit]:
+                    add_fragment(frag, "memory",
+                                 f"  [{frag.memory_type.value.upper()}] {frag.content}")
+                if len(related) > limit:
+                    lines.append("  [Additional visible linked records omitted by retrieval limit.]")
 
         if ctx is not None:
             for category, id_, line in sources:
