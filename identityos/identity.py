@@ -53,6 +53,51 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 
 
+def _prepare_import_memories(runtime, identity_id: str, records):
+    """Validate same-identity memories and detect duplicate-ID conflicts before writes."""
+    from core.memory import MemoryFragment
+
+    if not isinstance(records, list):
+        raise ValueError("import memories must be a list")
+    existing = {}
+    if runtime._storage is not None:
+        for data in runtime._storage.load_memories(identity_id):
+            if "user_id" not in data:
+                data = {**data, "user_id": identity_id}
+            existing[data["id"]] = MemoryFragment.from_dict(data).to_dict()
+    planned = {}
+    for data in records:
+        if not isinstance(data, dict) or not data.get("id") or data.get("identity_id") != identity_id:
+            raise ValueError("memory import requires an explicit ID and matching identity")
+        if "user_id" not in data:
+            data = {**data, "user_id": identity_id}
+        fragment = MemoryFragment.from_dict(data)
+        canonical = fragment.to_dict()
+        stored = runtime.memory_store.get(fragment.id)
+        for previous in (existing.get(fragment.id), planned.get(fragment.id),
+                         stored.to_dict() if stored is not None else None):
+            if previous is not None and previous != canonical:
+                raise ValueError("conflicting imported memory ID")
+        planned[fragment.id] = canonical
+    return [(MemoryFragment.from_dict(data), key in existing)
+            for key, data in planned.items()]
+
+
+def _write_import_memories(runtime, prepared) -> int:
+    """Persist before publishing in memory; propagate storage errors to caller.
+
+    This is per-record durability, not an atomic whole-archive transaction.
+    """
+    count = 0
+    for fragment, persisted in prepared:
+        if runtime._storage is not None and not persisted:
+            runtime._storage.save_memory(fragment.identity_id, fragment.to_dict())
+        if runtime.memory_store.get(fragment.id) is None:
+            runtime.memory_store.add(fragment)
+            count += 1
+    return count
+
+
 class Identity:
     """
     Main entry point for the IdentityOS SDK.
@@ -139,15 +184,11 @@ class Identity:
         runtime = IdentityRuntime(storage=storage)
 
         spec = IdentitySpec.from_dict(data.get("identity", data))
+        prepared = _prepare_import_memories(runtime, spec.id, data.get("memories", []))
         runtime.register(spec)
 
-        # Restore memories
-        for m in data.get("memories", []):
-            from core.memory import MemoryFragment
-            try:
-                runtime.memory_store.add(MemoryFragment.from_dict(m))
-            except Exception:
-                pass
+        # Restore memories durably; invalid records and write failures are visible.
+        _write_import_memories(runtime, prepared)
 
         # Restore goals
         for gd in data.get("goals", []):
@@ -1278,6 +1319,7 @@ class IdentityObject:
 
         Returns the number of items imported.
         """
+        prepared = _prepare_import_memories(self._runtime, self._identity_id, data.get("memories", []))
         count = 0
 
         # Import goals
@@ -1298,17 +1340,8 @@ class IdentityObject:
             except Exception:
                 pass
 
-        # Import memories
-        for md in data.get("memories", []):
-            try:
-                from core.memory import MemoryFragment
-                frag = MemoryFragment.from_dict(md)
-                if not self._runtime.memory_store.get(frag.id):
-                    self._runtime.memory_store.add(frag)
-                    count += 1
-            except Exception:
-                pass
-
+        # Import memories without silently discarding malformed or foreign records.
+        count += _write_import_memories(self._runtime, prepared)
         return count
 
     # ═══════════════════════════════════════════════════════════════════
