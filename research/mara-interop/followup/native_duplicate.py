@@ -1,4 +1,4 @@
-"""Native duplicate-source challenge. Syntax checked, not executed in this sandbox.
+"""Native duplicate-source challenge.
 Public synthetic fixtures only; explicit event binding is a bridge extension.
 """
 import argparse
@@ -19,6 +19,7 @@ ROOM = 417011
 IDENT = 'mara-duplicate-synthetic'
 MIND = {'kind':'mind','task_id':'mara','focus':{'role':'root','task_id':'mara'}}
 KEYS = ('a','b','c','fix')
+CANARY = 'SYNTHETIC-DO-NOT-PORT-MARA-II-17'
 
 def save(p,v): p.write_text(json.dumps(v,indent=2,sort_keys=True)+'\n',encoding='utf-8')
 def load(p): return json.loads(p.read_text(encoding='utf-8'))
@@ -63,7 +64,11 @@ def source(root,out,target):
         row=dict(chat_id=ROOM,client_message_id='duplicate-'+key,ts=f'2026-11-{20+index}T12:00:00Z',direction='in',sender_id=actor,source='web',text=text)
         receipt=dialogue_store.append(root,'chat',row,emit_live=False)
         messages[key]=dict(row=receipt.row,ref=chat_chain.row_address(receipt.row))
-    assert len({m['ref']['text_sha256'] for k,m in messages.items() if k!='fix'})==1
+    private=dialogue_store.append(root,'chat',dict(chat_id=ROOM+1,client_message_id='withheld',
+        ts='2026-11-25T12:00:00Z',direction='in',text=CANARY),emit_live=False)
+    assert chat_chain.resolve_row(root,chat_chain.row_address(private.row))[0]['text']==CANARY
+    # Only the four explicitly public fixture rows are selected for export.
+    assert len({m['row']['text'].encode() for k,m in messages.items() if k!='fix'})==1
     assert len({m['ref']['row_sha256'] for k,m in messages.items() if k!='fix'})==3
     for key in ('a','b','c'):
         result=store.publish([dict(id='note-'+key,kind='note',room_id=str(ROOM),task_id='mara',author=MIND,text=TEXT,ts=messages[key]['row']['ts'])]);assert result.ok,result
@@ -105,7 +110,10 @@ def identity(action,root,out):
         assert values[target].superseded_by==values['fix'].fact_id
         # Reverse order to exercise an order-independent bridge.
         v={k:values[k].value for k in reversed(KEYS)}
-        save(out/'transfer-out.json',dict(records={k:x['record'] for k,x in v.items()},messages={k:x['message'] for k,x in v.items()},bindings={k:x['binding'] for k,x in v.items()}))
+        (out/'transfer-out.json').write_text(json.dumps(
+            dict(records={k:x['record'] for k,x in v.items()},messages={k:x['message'] for k,x in v.items()},
+                 bindings={k:x['binding'] for k,x in v.items()}), indent=2) + '\n')
+        save(out/'fact-receipt.json', {key: facts.find('user_knowledge.event_'+key).fact_id for key in ('a','b','c')})
         export_identity(IDENT,out/'second.identityos.json',paths=paths)
 
 def restore(root,out):
@@ -116,12 +124,22 @@ def restore(root,out):
     ordered=[copy.deepcopy(data['records'][k]) for k in KEYS]; result=store.publish(ordered);assert result.ok,result
     replay=store.publish(copy.deepcopy(ordered)); assert replay.ok and replay.reason=='unchanged', replay
     save(out/'restored.json',snapshot(root,data))
+    save(out/'native-receipts.json', dict(publication=result._asdict(), replay=replay._asdict(),
+                                        row_insert_order=list(reversed(KEYS))))
+    assert all(CANARY.encode() not in f.read_bytes() for f in root.rglob('*') if f.is_file())
 
 def compare(oracle,restored):
     # Full equality on identity-bearing evidence. Sequence-dependent view fields
     # are excluded; native record hashes and explicit revisions remain checked.
-    for k in ('messages','records','bindings','hashes','target','target_message','target_speaker','correction_speaker','mind_author'):
+    for k in ('records','bindings','hashes','target','target_message','target_speaker','correction_speaker','mind_author'):
         if oracle[k]!=restored[k]: raise ValueError('mismatch: '+k)
+    for k in KEYS:
+        before,after=oracle['messages'][k],restored['messages'][k]
+        for field in ('row','ref'):
+            if before[field]!=after[field]: raise ValueError('message '+field+' mismatch')
+        for field in ('kind','chat_id','ts','row_sha256'):
+            if before['context_address'][field]!=after['context_address'][field]:
+                raise ValueError('native logical address mismatch')
     for k in ('a','b','c'):
         for field in ('revision','current_text','corrections'):
             if oracle['views'][k].get(field)!=restored['views'][k].get(field): raise ValueError('revision mismatch')
@@ -150,12 +168,18 @@ def run(args):
             repo,_=repos['ouro'];env=dict(PATH=os.environ['PATH'],HOME=str(home),TMPDIR=str(root),PYTHONPATH=str(repo))
             subprocess.run([sys.executable,str(Path(__file__).resolve()),'--worker','ouro-restore',str(root/'ouro-fresh'),str(restore_dir),target],cwd=root,env=env,check=True)
             restored=load(restore_dir/'restored.json');compare(oracle,restored);save(evidence/'restored.json',restored)
-            for wrong in set(('a','b','c'))-{target}:
+            controls={}
+            for wrong in sorted(set(('a','b','c'))-{target}):
                 bad=copy.deepcopy(restored);bad['bindings']['fix']['target_source_ref']=bad['messages'][wrong]['ref']
-                try: compare(oracle,bad)
-                except ValueError: pass
-                else: raise AssertionError('substitution accepted')
-            summaries.append(dict(target=target,status='PASS',message=restored['target_message'],speaker=restored['target_speaker'],source_removed=not(root/'source').exists(),bridge_binding='explicit extension',native_acl='UNVERIFIED'))
+                redirected=copy.deepcopy(restored);redirected['records']['fix']['target_id']=bad['records'][wrong]['id']
+                for name,trial in ((f'substitute-{wrong}',bad),(f'redirect-{wrong}',redirected)):
+                    try: compare(oracle,trial)
+                    except ValueError as exc: controls[name]=str(exc)
+                    else: raise AssertionError(f'{name} accepted')
+            save(evidence/'oracle-negative-controls.json',controls)
+            save(evidence/'native-receipts.json',load(restore_dir/'native-receipts.json'))
+            assert all(CANARY.encode() not in f.read_bytes() for f in evidence.iterdir())
+            summaries.append(dict(target=target,status='PASS',message=restored['target_message'],speaker=restored['target_speaker'],source_removed=not(root/'source').exists() and not(root/'idos-source').exists(),bridge_binding='explicit extension',native_acl='UNVERIFIED'))
     save(out/'summary.json',summaries)
 
 if __name__=='__main__':
