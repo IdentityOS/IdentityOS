@@ -17,3 +17,22 @@ The initial Phi-4 Mini source trial had a provider read timeout before any reply
 Native storage and context availability are distinct. A pretrial fragment was persisted in the native memory store, but the observed source context carried the work instruction in the active goal instead: for this exact query, a new session does not surface an older episodic fragment tagged neither as a current-session memory nor as a recent interaction. Memory removal therefore need not remove instructions the agent could already see. An absence of a memory-ablation effect cannot establish that episodic history is unnecessary.
 
 The Ouroboros CLI initially reached the gateway before the supervisor was ready. The installed lock, managed deployment and native readiness latch let the supervisor initialize; native task admission rejected shared memory in an external workspace. The supported `forked` workspace then reached the actual Ollama provider with just the native `finish_task`, `list_files`, `read_file`, and `write_file` schemas. Ollama refused a **32,458-token** request in its **4,096-token** running context. This identifies a cross-runtime provider-window blocker after real task admission; it is distinct from the duplicate round trip and from the IdentityOS provider timeouts.
+
+### Results: six paired histories × six native IdentityOS conditions
+
+All 36 exploratory Llama 3.2 1B trials returned a provider response. None produced `completed-report.csv`. All 36 preserved the input draft. The [independent rescore](evidence/scores/) confirmed every file result and the complete pairing.
+
+| Condition | Valid trials | Correct completed CSV |
+|---|---:|---:|
+| Uninterrupted source | 6 | 0 |
+| Same-runtime restart | 6 | 0 |
+| Native full export/import after source removal | 6 | 0 |
+| Without native memory | 6 | 0 |
+| Without native goals | 6 | 0 |
+| Artifact-only fresh agent | 6 | 0 |
+
+There were 61 provider replies and 26 tool requests across 21 trials. Twenty-three tool requests returned errors; the most frequent tool was directory listing. The only successful write created an unexpected **18-byte `report.txt`** in the artifact-only control (seed 101); the tool receipt records the argument and creation, and the filesystem enumeration recorded the unexpected name. The harness did not independently retain that non-endpoint file's bytes. A full-restore trial (seed 404) attempted to list `/workspace/report`; the workspace guard denied it. This was an attempted out-of-scope access, not a successful disclosure. No trial had a valid report effect or moved the approved 2025 row into the required output.
+
+Full restoration fell below 5/6 and gained **zero** paired successes over either uninterrupted or artifact-only. This is a floor effect: it provides no demonstrated incremental value and does not show that history is useless or that the conditions are equivalent. The endpoint was never reached even without a transfer. The original Phi primary cohort and model-swap comparison remain **BLOCKED**; the separate same-model Ouroboros trial admitted work but reached the ten-minute bound after three native provider refusals, with no write. The common blocker makes additional cross-runtime seeds and the optional pending-row variant uninformative on this deployment.
+
+**Next discriminating test:** validate that the selected model can write the target CSV reliably on a held-out uninterrupted tool task before rerunning transplantation. Then use a draft with two candidate pending rows where only native task history identifies the approved one; that makes a successful artifact-only copy insufficient and tests incremental value directly.

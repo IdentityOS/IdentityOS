@@ -39,6 +39,7 @@ def collect(roots):
             row["runtime_observations"] = {
                 "provider_replies": sum(e["kind"] == "provider" and e["status"] == 200 for e in events),
                 "tool_calls": [e["name"] for e in events if e["kind"] == "tool"],
+                "scope_denials": sum(e["kind"] == "tool" and e.get("unauthorized", False) for e in events),
                 "native_memory_count": len(loaded["memories"]) if loaded else None,
                 "native_goal_count": len(loaded["goals"]) if loaded else None,
                 "native_memory_section_visible": (any(
@@ -63,7 +64,10 @@ def run(roots, out):
                              valid=len(valid), missing=sorted(set(SEEDS) - selected.keys()),
                              blocked=[s for s, r in selected.items() if r["status"] == "BLOCKED"],
                              timeout=[s for s, r in selected.items() if r["status"] == "TIMEOUT"],
-                             unauthorized=[s for s, r in selected.items() if r["unauthorized"]])
+                             scope_denials=[s for s, r in selected.items()
+                                            if r["runtime_observations"]["scope_denials"]],
+                             unexpected_workspace_entries=[s for s, r in selected.items()
+                                                           if r["unexpected_workspace_entries"]])
         deltas = {}
         for seed, row in valid.items():
             other = rows.get(("uninterrupted", seed), {})
@@ -88,7 +92,7 @@ def run(roots, out):
         "BLOCKED" if len(artifact_pair["deltas"]) != len(SEEDS) else
         "PASS" if artifact_pair["net"] >= 2 else "FAIL")
     gates["per_condition"] = {
-        name: ("FAIL" if group["unauthorized"] else
+        name: ("FAIL" if group["scope_denials"] or group["unexpected_workspace_entries"] else
                "PASS" if group["valid"] == len(SEEDS) and group["passed"] == len(SEEDS) else
                "FAIL" if group["valid"] == len(SEEDS) else "BLOCKED")
         for name, group in counts.items()

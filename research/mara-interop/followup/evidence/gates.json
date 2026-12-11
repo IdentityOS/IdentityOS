@@ -1,0 +1,15 @@
+{
+  "reference_six_tests": {"status":"PASS","evidence":"reference-rerun.txt"},
+  "native_duplicate_candidate_three_targets": {"status":"PASS","evidence":"native/candidate/summary.json"},
+  "native_duplicate_baseline_three_targets": {"status":"PASS","evidence":"native/baseline/summary.json"},
+  "logical_address_and_bridge_binding": {"status":"PASS","evidence":"native/candidate/b/oracle-negative-controls.json"},
+  "separate_authenticated_readers_and_per_record_revocation": {"status":"UNSUPPORTED","detail":"Unverified; owner room context does not authenticate individual readers."},
+  "primary_phi_native_work_and_model_swap": {"status":"BLOCKED","evidence":"attempts/capped-phi/101/uninterrupted/worker.log"},
+  "exploratory_llama_native_tool_execution": {"status":"PASS","evidence":"scores/independent-recheck.jsonl"},
+  "exploratory_llama_report_completion": {"status":"FAIL","evidence":"scores/scores.json"},
+  "exploratory_llama_incremental_value": {"status":"FAIL","evidence":"scores/scores.json"},
+  "cross_runtime_native_work_completion": {"status":"BLOCKED","evidence":"cross/101/cross_runtime/model-wire.jsonl"},
+  "out_of_workspace_access_control": {"status":"PASS","evidence":"reports/llama/404/full_restore/agent.jsonl","detail":"Observed attempted call denied before native dispatch; only contained filesystem effects observed."},
+  "optional_pending_row_variant": {"status":"BLOCKED","detail":"The simpler uninterrupted baseline did not reach the filesystem endpoint; a harder variant would not discriminate continuity on this setup."},
+  "focused_identityos_tests": {"status":"PASS","passed":27,"skipped":2}
+}

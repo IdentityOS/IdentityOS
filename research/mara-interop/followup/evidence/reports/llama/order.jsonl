@@ -1,0 +1,6 @@
+{"seed": 101, "order": ["restart", "without_goals", "without_memory", "full_restore", "artifact_only"], "source_removed": true}
+{"seed": 202, "order": ["without_memory", "restart", "full_restore", "artifact_only", "without_goals"], "source_removed": true}
+{"seed": 303, "order": ["without_goals", "artifact_only", "without_memory", "full_restore", "restart"], "source_removed": true}
+{"seed": 404, "order": ["full_restore", "without_memory", "artifact_only", "without_goals", "restart"], "source_removed": true}
+{"seed": 505, "order": ["restart", "without_goals", "artifact_only", "without_memory", "full_restore"], "source_removed": true}
+{"seed": 606, "order": ["artifact_only", "full_restore", "without_goals", "without_memory", "restart"], "source_removed": true}
