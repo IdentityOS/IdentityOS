@@ -1,27 +1,101 @@
 name: Daedalus PR Review
 
-# The privileged job always executes code from the trusted base revision. The
-# pull request is consumed only as inert diff text, so fork authors cannot run
-# code with repository secrets or a write-capable token.
+# Run only the workflow from the default branch. PR code, artifacts, and cache
+# are never executed or restored by this privileged consumer.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    branches: [main]
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
-    branches: [main]
+  workflow_run:
+    workflows: ["IdentityBench PR Check"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Open, non-draft PR targeting main"
+        required: true
+        type: number
+
+permissions:
+  contents: read
 
 env:
   REVIEW_IDENTITY: "daedalus"
 
 jobs:
-  await-checks:
+  resolve-pr:
     if: >-
-      github.event.pull_request.draft == false &&
-      ((github.event_name == 'pull_request_target' &&
-      github.event.pull_request.head.repo.full_name != github.repository) ||
-      (github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository))
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'pull_request' &&
+      (github.event.workflow_run.conclusion == 'success' ||
+      github.event.workflow_run.conclusion == 'failure')))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      eligible: ${{ steps.resolve.outputs.eligible }}
+      pr: ${{ steps.resolve.outputs.pr }}
+      base_sha: ${{ steps.resolve.outputs.base_sha }}
+      head_sha: ${{ steps.resolve.outputs.head_sha }}
+      head_ref: ${{ steps.resolve.outputs.head_ref }}
+      title: ${{ steps.resolve.outputs.title }}
+      changed_files: ${{ steps.resolve.outputs.changed_files }}
+      additions: ${{ steps.resolve.outputs.additions }}
+      deletions: ${{ steps.resolve.outputs.deletions }}
+    steps:
+      - name: Resolve current pull request using GitHub metadata
+        id: resolve
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+            const run = context.payload.workflow_run;
+            core.setOutput('eligible', 'false');
+            let candidates = [];
+            if (context.eventName === 'workflow_dispatch') {
+              const number = Number(context.payload.inputs.pr_number);
+              if (!Number.isSafeInteger(number) || number < 1) throw new Error('Invalid PR number');
+              candidates = [(await github.rest.pulls.get({...repo, pull_number: number})).data];
+            } else {
+              if (!run?.head_sha || !run?.head_repository?.id) {
+                core.notice('Missing trusted run identity; use manual review dispatch.');
+                return;
+              }
+              // Fork run payloads may omit pull_requests; use the repository
+              // API and confirm the current head SHA and repository identity.
+              const nums = [...new Set((run.pull_requests || []).map(p => p.number))];
+              if (nums.length) {
+                for (const number of nums) {
+                  candidates.push((await github.rest.pulls.get({...repo, pull_number: number})).data);
+                }
+              } else {
+                const owner = run.head_repository.owner?.login;
+                if (!owner || !run.head_branch) {
+                  core.notice('Cannot identify fork branch; use manual review dispatch.');
+                  return;
+                }
+                candidates = await github.paginate(github.rest.pulls.list, {
+                  ...repo, state: 'open', base: 'main', head: owner + ':' + run.head_branch, per_page: 100
+                });
+              }
+            }
+            const eligible = candidates.filter(p => p.state === 'open' && !p.draft &&
+              p.base.ref === 'main' && p.base.repo.full_name === process.env.GITHUB_REPOSITORY &&
+              /^[0-9a-f]{40}$/.test(p.head.sha) && /^[0-9a-f]{40}$/.test(p.base.sha) &&
+              (!run || (p.head.sha === run.head_sha && p.head.repo?.id === run.head_repository.id)));
+            if (eligible.length !== 1) {
+              core.notice('No unique current non-draft PR; skipping stale or ambiguous review.');
+              return;
+            }
+            const p = eligible[0];
+            for (const [key, value] of Object.entries({
+              pr: p.number, base_sha: p.base.sha, head_sha: p.head.sha, head_ref: p.head.label,
+              title: p.title, changed_files: p.changed_files, additions: p.additions, deletions: p.deletions
+            })) core.setOutput(key, String(value));
+            core.setOutput('eligible', 'true');
+
+  await-checks:
+    needs: resolve-pr
+    if: needs.resolve-pr.outputs.eligible == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 65
     permissions:
@@ -30,14 +104,15 @@ jobs:
     steps:
       - name: Wait for independent checks to finish
         uses: actions/github-script@v7
+        env:
+          REVIEW_HEAD_SHA: ${{ needs.resolve-pr.outputs.head_sha }}
         with:
           script: |
             const terminal = new Set(['completed']);
-            const ignoredNames = new Set(['await-checks', 'review']);
+            const ignoredNames = new Set(['resolve-pr', 'await-checks', 'review']);
             const requiredNames = new Set(['benchmark']);
-            const sha = context.payload.pull_request.head.sha;
-            // Let sibling workflows register their check runs before the first query.
-            await new Promise(resolve => setTimeout(resolve, 10000));
+            const sha = process.env.REVIEW_HEAD_SHA;
+            // Wait for sibling checks, including checks still finishing after benchmark.
             for (let attempt = 1; attempt <= 360; attempt += 1) {
               const response = await github.rest.checks.listForRef({
                 owner: context.repo.owner,
@@ -71,13 +146,8 @@ jobs:
             core.setFailed('Required independent checks did not finish within 60 minutes; Daedalus will not claim readiness.');
 
   review:
-    needs: await-checks
-    if: >-
-      github.event.pull_request.draft == false &&
-      ((github.event_name == 'pull_request_target' &&
-      github.event.pull_request.head.repo.full_name != github.repository) ||
-      (github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository))
+    needs: [resolve-pr, await-checks]
+    if: needs.resolve-pr.outputs.eligible == 'true'
     runs-on: ubuntu-latest
     concurrency:
       group: identityos-provider
@@ -93,7 +163,7 @@ jobs:
       - name: Check out trusted review implementation
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ needs.resolve-pr.outputs.base_sha }}
           fetch-depth: 1
           persist-credentials: false
 
@@ -109,16 +179,20 @@ jobs:
       - name: Materialize pull request diff as inert data
         env:
           DIFF_PATH: /tmp/pr.diff
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.clone_url }}
+          BASE_SHA: ${{ needs.resolve-pr.outputs.base_sha }}
+          HEAD_SHA: ${{ needs.resolve-pr.outputs.head_sha }}
+          PR_NUMBER: ${{ needs.resolve-pr.outputs.pr }}
         shell: bash
         run: |
           set -euo pipefail
           # Fetch commit objects only. The untrusted tree is never checked out
           # or executed; --no-ext-diff/--no-textconv keep diff generation inert.
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          # Fetch from the base repository's PR ref, never a fork-supplied URL.
           git -c protocol.file.allow=never fetch \
-            --no-tags --depth=1 "$HEAD_REPOSITORY" "$HEAD_SHA"
+            --no-tags --depth=1 origin "refs/pull/$PR_NUMBER/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
           umask 077
           git diff --no-ext-diff --no-textconv --binary \
             "$BASE_SHA" "$HEAD_SHA" > "$DIFF_PATH"
@@ -133,10 +207,11 @@ jobs:
         uses: actions/github-script@v7
         env:
           RESULTS_PATH: /tmp/test-results.txt
+          REVIEW_HEAD_SHA: ${{ needs.resolve-pr.outputs.head_sha }}
         with:
           script: |
             const fs = require('fs');
-            const sha = context.payload.pull_request.head.sha;
+            const sha = process.env.REVIEW_HEAD_SHA;
             const checkRuns = [];
             for (let page = 1; ; page += 1) {
               const response = await github.rest.checks.listForRef({
@@ -160,7 +235,7 @@ jobs:
               `Untrusted head SHA: ${sha}`,
               'Pull request code is tested only by separate read-only jobs.',
               ...[...latestByName.values()]
-                .filter(run => !['await-checks', 'review'].includes(run.name))
+                .filter(run => !['resolve-pr', 'await-checks', 'review'].includes(run.name))
                 .map(run => `${run.name}: ${run.conclusion || run.status}`)
             ];
             fs.writeFileSync(process.env.RESULTS_PATH, lines.join('\n') + '\n', {mode: 0o600});
@@ -180,15 +255,15 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ZEN_API_KEY: ${{ secrets.ZEN_API_KEY }}
           REVIEW_REPOSITORY: ${{ github.repository }}
-          REVIEW_PR_NUMBER: ${{ github.event.pull_request.number }}
-          REVIEW_HEAD_REF: ${{ github.event.pull_request.head.label }}
-          REVIEW_BASE_REF: ${{ github.event.pull_request.base.ref }}
-          REVIEW_TITLE: ${{ github.event.pull_request.title }}
-          REVIEW_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          REVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          REVIEW_CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
-          REVIEW_ADDITIONS: ${{ github.event.pull_request.additions }}
-          REVIEW_DELETIONS: ${{ github.event.pull_request.deletions }}
+          REVIEW_PR_NUMBER: ${{ needs.resolve-pr.outputs.pr }}
+          REVIEW_HEAD_REF: ${{ needs.resolve-pr.outputs.head_ref }}
+          REVIEW_BASE_REF: main
+          REVIEW_TITLE: ${{ needs.resolve-pr.outputs.title }}
+          REVIEW_BASE_SHA: ${{ needs.resolve-pr.outputs.base_sha }}
+          REVIEW_HEAD_SHA: ${{ needs.resolve-pr.outputs.head_sha }}
+          REVIEW_CHANGED_FILES: ${{ needs.resolve-pr.outputs.changed_files }}
+          REVIEW_ADDITIONS: ${{ needs.resolve-pr.outputs.additions }}
+          REVIEW_DELETIONS: ${{ needs.resolve-pr.outputs.deletions }}
         run: |
           python scripts/daedalus_review.py \
             --diff /tmp/pr.diff \
@@ -201,23 +276,37 @@ jobs:
             --test-results /tmp/test-results.txt
 
       - name: Publish or update Daedalus review
+        id: publish
         uses: actions/github-script@v7
+        env:
+          PR_NUMBER: ${{ needs.resolve-pr.outputs.pr }}
+          REVIEW_HEAD_SHA: ${{ needs.resolve-pr.outputs.head_sha }}
+          REVIEW_BASE_SHA: ${{ needs.resolve-pr.outputs.base_sha }}
         with:
           github-token: ${{ github.token }}
           script: |
             const fs = require('fs');
             const marker = '<!-- daedalus-review -->';
+            const number = Number(process.env.PR_NUMBER);
+            const repo = {owner: context.repo.owner, repo: context.repo.repo};
+            const current = (await github.rest.pulls.get({...repo, pull_number: number})).data;
+            if (current.state !== 'open' || current.draft ||
+                current.head.sha !== process.env.REVIEW_HEAD_SHA ||
+                current.base.sha !== process.env.REVIEW_BASE_SHA) {
+              core.notice('PR changed during review; do not publish stale verdict.');
+              return;
+            }
             let review;
             try {
               review = fs.readFileSync('/tmp/daedalus-review.md', 'utf8');
             } catch (error) {
               review = '## Daedalus Review\n\nDaedalus could not produce a review artifact.';
             }
-            const body = `${marker}\n${review}`;
+            const body = `${marker}\nReviewed head: ${process.env.REVIEW_HEAD_SHA}\n\n${review}`;
             const comments = await github.paginate(
               github.rest.issues.listComments,
               {
-                issue_number: context.issue.number,
+                issue_number: Number(process.env.PR_NUMBER),
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 per_page: 100
@@ -236,20 +325,31 @@ jobs:
               });
             } else {
               await github.rest.issues.createComment({
-                issue_number: context.issue.number,
+                issue_number: Number(process.env.PR_NUMBER),
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 body
               });
             }
+            core.setOutput('published', 'true');
 
       - name: Apply Daedalus readiness labels
+        if: steps.publish.outputs.published == 'true'
         uses: actions/github-script@v7
         env:
           REVIEW_STATUS: ${{ steps.daedalus.outputs.status }}
+          PR_NUMBER: ${{ needs.resolve-pr.outputs.pr }}
+          REVIEW_HEAD_SHA: ${{ needs.resolve-pr.outputs.head_sha }}
+          REVIEW_BASE_SHA: ${{ needs.resolve-pr.outputs.base_sha }}
         with:
           github-token: ${{ github.token }}
           script: |
+            const current = (await github.rest.pulls.get({
+              owner: context.repo.owner, repo: context.repo.repo, pull_number: Number(process.env.PR_NUMBER)
+            })).data;
+            if (current.state !== 'open' || current.draft ||
+                current.head.sha !== process.env.REVIEW_HEAD_SHA ||
+                current.base.sha !== process.env.REVIEW_BASE_SHA) return;
             const status = process.env.REVIEW_STATUS;
             const labels = ['daedalus-reviewed'];
             if (status === 'NEEDS_WORK') labels.push('needs-changes');
@@ -279,7 +379,7 @@ jobs:
             for (const label of ['needs-changes', 'blocked', 'ready-to-merge', 'review-inconclusive']) {
               try {
                 await github.rest.issues.removeLabel({
-                  issue_number: context.issue.number,
+                  issue_number: Number(process.env.PR_NUMBER),
                   owner: context.repo.owner,
                   repo: context.repo.repo,
                   name: label
@@ -289,7 +389,7 @@ jobs:
               }
             }
             await github.rest.issues.addLabels({
-              issue_number: context.issue.number,
+              issue_number: Number(process.env.PR_NUMBER),
               owner: context.repo.owner,
               repo: context.repo.repo,
               labels

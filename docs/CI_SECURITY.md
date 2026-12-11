@@ -27,11 +27,17 @@ the candidate ref selects code to execute, never a fresh baseline namespace.
 
 ## Daedalus reviews
 
-Daedalus uses `pull_request_target` for forks, but checks out only the pull
-request's base SHA. It never checks out or executes fork code. The GitHub API
-supplies a size-bounded textual diff, which the trusted review implementation
-treats as untrusted evidence. Same-repository pull requests use the ordinary
-`pull_request` event and the same trusted-base execution rule.
+Daedalus runs on the trusted default branch after IdentityBench PR Check
+completes, using `workflow_run` instead of the privileged PR trigger blocked
+by GitHub's December 2, 2026 default policy. Maintainers may also dispatch
+Daedalus PR Review on main with a PR number. The resolver uses GitHub API
+metadata, checks the current head SHA and repository identity, and skips
+draft, stale, closed, or ambiguous PRs. It checks out only the trusted base
+SHA, fetches the PR head as inert Git objects from the base repository,
+verifies the fetched SHA, and bounds the diff. It does not consume fork
+artifacts or caches, check out fork code, or relax Actions event policies.
+Review publication and labels recheck the head and base SHA. Ordinary PR
+validation, including ready-for-review, remains provider-free.
 
 The review prompt explicitly rejects instructions embedded in titles, diffs,
 test output, and benchmark output. Static analysis and the model verdict are
