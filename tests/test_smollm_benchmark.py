@@ -174,3 +174,23 @@ class TestArtifacts:
         assert "78%" not in body
         assert "—" in body
         assert "Do not edit these numbers by hand" in body
+
+
+def test_frozen_model_label_comes_from_artifact(tmp_path):
+    import pytest
+    from benchmarks.artifacts import recorded_comparison_model
+
+    def record(mode, model="smollm2:360m-instruct-q4_0", digest="a"):
+        return {"model": model, "mode": mode, "benchmark_version": "0.1.0",
+                "task_ids": ["A01"], "tasks": [],
+                "environment": {"ollama_models": [{"name": model, "digest": digest}]}}
+    bare, idos = record("bare"), record("idos")
+    assert recorded_comparison_model(bare, idos, "qwen3:4b", "0.1.0") == bare["model"]
+    path = tmp_path / "report.md"
+    write_comparison_report(path, bare=bare, idos=idos,
+                            benchmark_version="0.1.0", model="qwen3:4b")
+    assert "Model: `smollm2:360m-instruct-q4_0`" in path.read_text()
+    for mismatched in (record("idos", model="qwen3:4b"), record("idos", digest="b"),
+                       {**idos, "task_ids": ["B01"]}):
+        with pytest.raises(ValueError):
+            recorded_comparison_model(bare, mismatched, "irrelevant", "0.1.0")
