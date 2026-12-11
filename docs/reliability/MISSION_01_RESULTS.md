@@ -1,7 +1,7 @@
 # Reliability Mission 01 — use-case closure results
 
 Baseline: public `main` `91ae328e69b3edf14491ac85c8e3b27ed5fd661f`.
-Candidate: PR #126 head `b506da8` (built on `257be56ac3cfad30d867fd84222028c7b528b556`).
+Candidate: PR #126 `fix/reliability-usecase-gates-20261210` (built on `257be56ac3cfad30d867fd84222028c7b528b556`). Measurements below were taken at `8969282` unless stated otherwise; check the PR head for the final commit.
 Deployed Aster runtime: `91e6d6b` plus uncommitted operator/executive/principal changes (separate installation).
 All runs used disposable stores under `/tmp/opencode`; no production identity, mailbox, credential, or repository on `main` was modified.
 
@@ -21,8 +21,11 @@ All runs used disposable stores under `/tmp/opencode`; no production identity, m
 | 10 | Relayed failed native tool calls | 23/26 recorded calls failed (16 path/type, 5 malformed parameters, 1 escape denial, 1 missing path) | Same 23/26 replay failures reproduce; correct read→write succeeds and revoked write is denied | NOT REPRODUCED as runtime defect (model-schema misuse); guidance hardened |
 | 11 | Native uninterrupted report completion | Prior Mara II evidence: 0/36 correct reports | 5/6 held-out gate measured below | see Native gate |
 | 12 | Operator durable principal work | Candidate has no `core/operations/principal_work.py`; deployed runtime does, with local uncommitted changes | Deployed copy: 19/19 closure, incident-replay, and recovery tests pass | OPEN — implementation exists only in the deployment |
-| 14 | Evidence footer versus model prose | Footer said `✓ file_tools.write_file — verified (1.0)` without the affected path; runtime presented “report completed” while the draft had been overwritten | Footer now includes the concrete `path=...`/`bytes_written=...` effect; model prose is still not independently judged | VERIFIED FIXED (citation), model intent OPEN |
 | 13 | CI provider repetition | PR workflow ran paid provider benchmarks on every push, reused a shared provider queue, and re-ran `test_runtime_pipeline.py` after the full suite | PR/main runs are deterministic only; dispatch uses the provider queue; stale deterministic runs cancel; provider steps remain bounded to 2 attempts | VERIFIED FIXED in workflow; CI execution pending |
+| 14 | Evidence footer versus model prose | Footer said `✓ file_tools.write_file — verified (1.0)` without the affected path; runtime presented “report completed” while the draft had been overwritten | Footer now includes the concrete `path=...`/`bytes_written=...` effect; model prose is still not independently judged | VERIFIED FIXED (citation), model intent OPEN |
+| 15 | Caller-asserted user identity (HTTP) | Preserved: `user_id` is taken from the request body; API-key auth is opt-in and shared | Same on candidate; no per-user principal binding. Scoped stores stop cross-user reads only after the caller states a user id | OPEN (pre-existing; not introduced) |
+| 16 | Raw evidence-graph export/ownership | Not verified | Not exported in backups; fact `source_ids` are references, not restored graph topology | BLOCKED (out of scope until scoping is proven) |
+| 17 | Persisted operator goal reaches model after restart | passes (`tests/test_reliability_durable_instruction.py`) | passes; new regression keeps it | VERIFIED (pre-existing mechanism) |
 
 ## Measured evidence
 
@@ -119,11 +122,58 @@ Selected evidence:
      independent completed-report.csv != draft  => FAIL
 ```
 
-This reproduces the Mara II truthfulness failure: a real tool receipt can accompany a false model claim, and the requested artifact can be absent or invented. Attempt 2 (persisted goal plus memory) is recorded below.
+This reproduces the Mara II truthfulness failure: a real tool receipt can accompany a false model claim, and the requested artifact can be absent or invented.
+
+Attempt 2 added a persisted `PERSISTENT`/`HIGH` goal (`Finish the report`) alongside the remembered instruction, then re-ran all six held-out seeds at `8969282`. Scores are in `/tmp/opencode/reliability-reports-goal-final/scores.jsonl`; the goal text was present in the model-facing context for every seed. Result: **0/6 passed**.
+
+| Seed | Generations | Tool calls | Observed effect | Score |
+|------|-------------|------------|-----------------|-------|
+| 1129 | 1 | 0 | model echoed the context, emitted no call | FAIL |
+| 2153 | 2 | 2 | read rejected (wrapper envelope); wrote literal `completed-report.csv` as content; draft intact, artifact wrong; claimed “identical” | FAIL |
+| 3179 | 2 | 1 | wrapper envelope with keys nested under `parameters`; rejected as missing `path`/`content`; no file | FAIL |
+| 4211 | 2 | 1 | wrote literal `completed-report.csv` (20 bytes) over `unfinished-report.csv`; draft destroyed; prose claimed success | FAIL |
+| 5233 | 1 | 0 | no tool call | FAIL |
+| 6257 | 2 | 1 | same draft destruction; prose claimed the original was “replaced with … identical rows” | FAIL |
+
+The footer fix works as intended even in this failure:
+
+```text
+4211 runtime output:
+  {"status": "success", "message": "Report completed successfully."}
+  ✓ `file_tools.write_file` — verified (1.0) — 18ms — path=/work/unfinished-report.csv bytes_written=20
+```
+
+A human can now see that the write targeted the draft, not `completed-report.csv`, even though the model's prose claimed success.
+
+Model capability matrix (same two-tool request; raw probe for Gemma in `/tmp/opencode/model-tool-probe-gemma3.json`):
+
+| Model | Tool calling observed | Latency | Result |
+|-------|----------------------|---------|--------|
+| `llama3.2:1b` (pinned digest) | native calls, but wrapper/schema-shaped arguments or invented content | 55–135 s/seed | 0/12 correct reports |
+| `identityos-phone:latest` | one call with the JSON schema as arguments; later turn emitted text pseudo-call | 47 s + 18 s | not reliable |
+| `phi4-mini:latest` | no `tool_calls`; emitted a fenced pseudo-call in prose | 110 s / 80 tokens | not usable |
+| `qwen3:4b` | no `tool_calls`; 300 tokens of thinking | 257 s | not usable in budget |
+| `gemma3:4b` | provider rejects tools: `HTTP 400 Bad Request` | 0.9 s | tools unsupported |
+
+Gate 4 requires selecting a tool-capable available model. None of the locally available models satisfies it, and no harness change can convert invalid model output into a verified report without fabricating evidence. The gate is therefore **BLOCKED**, not passed; the 5/6 requirement is unmet (0/12 across two attempts).
 
 ## Limits and open items
 
-- Lexical recall is not semantic: `Finalize the summary.` does not surface the report episode.
+- Lexical recall is not semantic: `Finalize the summary.` does not surface the report episode; synonym handling is OPEN.
+- HTTP callers assert their own `user_id`; API-key authentication is opt-in and shared, not per-user. Do not describe the scoped stores as user authentication.
 - Raw evidence-graph export/ownership was not verified and is not included in backups; fact evidence IDs are not a restored graph topology.
+- Operator durable-principal implementation is not in this branch; the deployed runtime evidence is separate and cannot be reviewed or merged here.
 - Deployment-only principal work must be reviewed and merged before the reviewed branch can claim operator continuity.
 - The native gate cannot be waived. Regeneration remains paused until 5/6 held-out uninterrupted completions are observed with independent file scoring.
+
+## Full suite
+
+`python -m pytest -q tests/` on `8969282` + the durable-instruction test, with a fresh `HOME` and no ambient `IDENTITY_STORE_PATH`:
+
+```text
+1809 passed, 43 skipped, 7 failed in 240.90s
+```
+
+All seven failures are `tests/test_phone.py` and all report missing `pytest.mark.asyncio` support; this disposable venv has no `pytest-asyncio` (it is present in the project `dev` extras used by CI). The same phone test fails identically on `91ae328` in this environment, so it is an environment gap, not a branch regression.
+
+Environment note: an earlier run set `IDENTITY_STORE_PATH` globally, which outranks `IDENTITYOS_HOME`. Three portability/CLI tests then imported into the same store they exported from and correctly refused an implicit overwrite. With `IDENTITY_STORE_PATH` unset, all three pass (`3 passed`). This is documented path precedence, not a product defect.
