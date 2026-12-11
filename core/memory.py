@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import sqlite3
 import uuid
 from dataclasses import dataclass, field
@@ -176,6 +177,23 @@ class MemoryStats:
 
 # ─── MemoryStore ──────────────────────────────────────────────────────────────
 
+# Lexical retrieval is intentionally not described as semantic embedding search.
+_QUERY_STOPWORDS = frozenset("a an the i me my you your is are was were be been to of in on at for from with and or it this that what which who how do does did can could would should please tell about".split())
+
+
+def memory_query_terms(text: str) -> set[str]:
+    return {word for word in re.findall(r"[^\W_]+", text.casefold()) if word not in _QUERY_STOPWORDS}
+
+
+def memory_query_match(fragment: MemoryFragment, query: str) -> tuple[float, int]:
+    """Return lexical coverage and matching term count; do not infer relevance from age."""
+    terms = memory_query_terms(query)
+    if not terms:
+        return (0.0, 0)
+    found = terms & memory_query_terms(" ".join([fragment.content, *fragment.tags]))
+    return (len(found) / len(terms), len(found))
+
+
 class MemoryStore:
     """
     In-memory store of MemoryFragments across identities.
@@ -284,18 +302,23 @@ class MemoryStore:
         limit: int = 10,
         user_id: Optional[str] = None,
     ) -> List[MemoryFragment]:
-        """Simple keyword search over fragment content."""
-        q = query.lower()
-        frags = list(self._fragments.values())
-        if identity_id:
-            frags = [f for f in frags if f.identity_id == identity_id]
-        if user_id is not None:
-            frags = [f for f in frags if f.user_id in ("", user_id)]
-        results = [
-            f for f in frags
-            if q in f.content.lower() or any(q in t.lower() for t in f.tags)
-        ]
-        return sorted(results, key=lambda f: f.importance, reverse=True)[:limit]
+        """Rank visible records by lexical query coverage, then importance.
+
+        Uses backend-aware reads so an empty in-process cache after restart
+        does not hide persisted SQLite memories.
+        """
+        if limit <= 0 or not memory_query_terms(query):
+            return []
+        if identity_id and user_id is not None:
+            frags = self.by_user(identity_id, user_id)
+        else:
+            frags = self.by_identity(identity_id) if identity_id else self.all()
+            if user_id is not None:
+                frags = [f for f in frags if f.user_id in ("", user_id)]
+        ranked = [(memory_query_match(f, query), f) for f in frags]
+        ranked = [(match, f) for match, f in ranked if match[1]]
+        ranked.sort(key=lambda pair: (pair[0], pair[1].importance, pair[1].created_at, pair[1].id), reverse=True)
+        return [f for _, f in ranked[:limit]]
 
     # ── Stats ─────────────────────────────────────────────────────────────────
 

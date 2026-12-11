@@ -709,12 +709,26 @@ class ContextComposer:
                     lines.append(f"  [{frag.memory_type.value.upper()}] {frag.content}")
                 lines.append("")
 
-            if past_frags and query and any(kw in (query or "").lower() for kw in ["before", "previous", "earlier", "last time", "remember", "past", "before this session"]):
-                scored = [(f, self._score_memory(f, query)) for f in past_frags]
-                scored.sort(key=lambda x: x[1], reverse=True)
-                lines.append("## Past Conversations (NOT this session)")
-                for frag, sc in scored[:3]:
-                    lines.append(f"  [{frag.memory_type.value.upper()}] {frag.content}")
+            if past_frags and query and top_k > 0:
+                from .memory import memory_query_match
+
+                explicit = any(kw in query.lower() for kw in
+                               ("before", "previous", "earlier", "last time", "remember", "past"))
+                matches = [(memory_query_match(f, query), self._score_memory(f, query), f)
+                           for f in past_frags]
+                # A new-session task can refer to old work without saying "remember".
+                # Do not surface unrelated historical records on ordinary requests.
+                matches = [entry for entry in matches if explicit or entry[0][1] >= 1]
+                matches.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
+                selected = matches[:min(3, top_k)]
+                if selected:
+                    lines.append("## Past Conversations (NOT this session)")
+                    if ctx is not None:
+                        ctx.source_ids.setdefault("memory", []).extend(
+                            frag.id for _, _, frag in selected if frag.id
+                        )
+                    for _, _, frag in selected:
+                        lines.append(f"  [{frag.memory_type.value.upper()}] {frag.content}")
 
         return "\n".join(lines)
 
