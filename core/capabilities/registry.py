@@ -72,8 +72,9 @@ class CapabilityRegistry:
                     cls = self._resolve_class(identity_id, cap_id)
                     inst = cls(config=config)
                     inst.install(identity_id, self._storage)
-                    for permission in inst.default_grants:
-                        self.grant(identity_id, cap_id, permission)
+                    # Loading an installed capability is not a new grant.
+                    # The persisted permission ledger (including revocations)
+                    # is authoritative across process restarts.
                     instances[cap_id] = inst
                 except ValueError:
                     pass  # skip capabilities whose class isn't loaded
@@ -93,14 +94,20 @@ class CapabilityRegistry:
     def install(
         self, identity_id: str, cap_id: str, config: Optional[dict] = None
     ) -> Capability:
+        # Reconfiguration must not silently restore revoked default grants.
+        persisted = self._storage.load(identity_id, self.CAP_NAMESPACE) or {}
+        already_installed = any(entry.get("id") == cap_id
+                                for entry in persisted.get("installed", []))
+        caps = self._load_identity_caps(identity_id)
+        already_installed = already_installed or cap_id in caps
         cls = self._resolve_class(identity_id, cap_id)
         cap = cls(config=config or {})
         cap.install(identity_id, self._storage)
-        caps = self._load_identity_caps(identity_id)
         caps[cap_id] = cap
         self._save(identity_id)
-        for permission in cap.default_grants:
-            self.grant(identity_id, cap_id, permission)
+        if not already_installed:
+            for permission in cap.default_grants:
+                self.grant(identity_id, cap_id, permission)
         return cap
 
     def _resolve_class(self, identity_id: str, cap_id: str) -> type[Capability]:

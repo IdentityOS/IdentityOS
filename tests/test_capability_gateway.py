@@ -240,3 +240,37 @@ def test_file_mutation_requires_grant_and_stays_inside_workspace(tmp_path):
     assert escaped.success is False
     assert escaped.error["type"] == "PermissionError"
     assert (tmp_path / "outside.txt").exists() is False
+
+def test_default_browser_permission_revocation_survives_reload_and_reconfiguration(tmp_path):
+    import core.capabilities.browser  # noqa: F401
+
+    registry = _registry(tmp_path)
+    registry.install("tester", "browser")
+    assert registry.can("tester", "browser.navigate")[0]
+    assert registry.revoke("tester", "browser", "browser:write")
+
+    restarted = _registry(tmp_path)
+    assert not restarted.can("tester", "browser.navigate")[0]
+    _, mapping = restarted.tool_catalog("tester")
+    assert "browser__navigate" not in mapping
+    denied = restarted.call("tester", "browser.navigate", url="https://example.invalid")
+    assert not denied.success
+    assert denied.error["type"] == "permission_denied"
+    # Updating config is not an explicit reauthorization.
+    restarted.install("tester", "browser", config={"headless": True})
+    assert not restarted.can("tester", "browser.navigate")[0]
+    assert restarted.can("tester", "browser.snapshot")[0]
+    restarted.grant("tester", "browser", "browser:write")
+    assert _registry(tmp_path).can("tester", "browser.navigate")[0]
+
+
+def test_default_grants_missing_from_persisted_ledger_fail_closed(tmp_path):
+    import core.capabilities.browser  # noqa: F401
+
+    registry = _registry(tmp_path)
+    registry.install("tester", "browser")
+    registry._storage.delete("tester", "capability.permissions")
+    restarted = _registry(tmp_path)
+    assert not restarted.can("tester", "browser.navigate")[0]
+    assert not restarted.can("tester", "browser.snapshot")[0]
+    assert restarted.permissions("tester") == []
