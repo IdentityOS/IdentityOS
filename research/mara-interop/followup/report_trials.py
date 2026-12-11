@@ -237,17 +237,19 @@ def trial(repo, root, relay, seed, condition, model, evidence, context_tokens, p
     return result
 
 
-def run(repo, out, seeds, context_tokens):
+def run(repo, out, seeds, context_tokens, primary_model, include_swap):
     actual = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
     assert actual == PIN
     assert not subprocess.check_output(["git", "-C", str(repo), "status", "--porcelain",
                                         "--untracked-files=no"], text=True).strip()
     with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=10) as response:
         installed = {item["name"]: item["digest"] for item in json.load(response)["models"]}
-    assert installed[PRIMARY] == DIGESTS[PRIMARY]
+    assert installed[primary_model] == DIGESTS[primary_model]
     out.mkdir(parents=True, exist_ok=False)
     (out / "manifest.json").write_text(json.dumps(dict(identityos=PIN, models={k:installed.get(k) for k in DIGESTS},
-                                                     seeds=seeds, context_tokens=context_tokens), indent=2) + "\n")
+                                                     seeds=seeds, context_tokens=context_tokens,
+                                                     primary_model=primary_model, include_swap=include_swap),
+                                               indent=2) + "\n")
     with tempfile.TemporaryDirectory(prefix="mara-II-native-") as directory:
         root = Path(directory)
         relay = root / "relay"
@@ -262,7 +264,7 @@ def run(repo, out, seeds, context_tokens):
                         result = trial(repo, seed_root / condition, relay, seed, condition, model,
                                        out / str(seed) / condition, context_tokens, **options)
                         append(out / "trials.jsonl", result)
-                    execute("uninterrupted", PRIMARY)
+                    execute("uninterrupted", primary_model)
                     pretrial = seed_root / "pretrial.json"
                     src_archive = source / "state/pretrial.json"
                     if not src_archive.exists():
@@ -275,11 +277,11 @@ def run(repo, out, seeds, context_tokens):
                     saved = seed_root / "restart-home"
                     shutil.move(restart, saved)
                     shutil.rmtree(source)
-                    order = DESTINATIONS[:]
+                    order = [c for c in DESTINATIONS if include_swap or c != "model_swap"]
                     random.Random(seed).shuffle(order)
                     append(out / "order.jsonl", dict(seed=seed, order=order, source_removed=not source.exists()))
                     for condition in order:
-                        model = ALTERNATE if condition == "model_swap" else PRIMARY
+                        model = ALTERNATE if condition == "model_swap" else primary_model
                         execute(condition, model, pretrial=pretrial if condition not in {"restart", "artifact_only"} else None,
                                 restart=saved if condition == "restart" else None)
             finally:
@@ -293,8 +295,10 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path)
     parser.add_argument("--seeds", nargs="+", type=int, default=SEEDS)
     parser.add_argument("--context-tokens", type=int, default=4000)
+    parser.add_argument("--primary-model", choices=tuple(DIGESTS), default=PRIMARY)
+    parser.add_argument("--skip-swap", action="store_true")
     args = parser.parse_args()
     if args.worker:
         worker(*args.worker[:2], int(args.worker[2]))
     else:
-        run(args.repo.resolve(), args.out, args.seeds, args.context_tokens)
+        run(args.repo.resolve(), args.out, args.seeds, args.context_tokens, args.primary_model, not args.skip_swap)
