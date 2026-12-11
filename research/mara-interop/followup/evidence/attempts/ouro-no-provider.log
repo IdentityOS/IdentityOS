@@ -1,0 +1,17 @@
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+/checkout/server.py
+2026-12-11T02:24:44.424Z [INFO] server: Open-file limit 1048576 (hard 1048576)
+2026-12-11T02:24:44.430Z [INFO] ouroboros.server_entrypoint: Interpreter switch interval 1.0 ms
+2026-12-11T02:24:44.430Z [INFO] ouroboros.server_entrypoint: Garbage collector thresholds (20000, 10, 10)
+2026-12-11T02:24:45.624Z [INFO] ouroboros.review_pool_migration: settings: no review settings configured; the factory review rows run (3 reviewer rows)
+2026-12-11T02:24:45.727Z [INFO] server: Starting Ouroboros server on 127.0.0.1:18784
+2026-12-11T02:24:46.435Z [INFO] ouroboros.server_web: Main interface: builtin
+2026-12-11T02:24:47.427Z [INFO] server: No supported provider or local routing configured. Supervisor not started.
+2026-12-11T02:24:48.423Z [WARNING] ouroboros.node_runtime: Playwright in this child has no reviewed Node (Node 24.22.3 is not prepared yet); its driver path /experiment/data/state/cx/node/24.22.3-linux-x64.g-061ec3e30621-00000000/node-standalone/bin/node becomes valid once the boot step, an acting consumer or a browser tool call outside read-only work prepares it. Set PLAYWRIGHT_NODEJS_PATH to choose one.
+2026-12-11T02:24:51.720Z [INFO] server: Host Service API listening on 127.0.0.1:8767
+2026-12-11T02:24:51.910Z [INFO] ouroboros.peer_door: Peer letters door listening on /experiment/data/state/peer/door.sock
+2026-12-11T02:24:51.925Z [WARNING] server: The pinned Node for Playwright's driver was not prepared: managed Node download failed: ConnectError: [Errno -3] Temporary failure in name resolution
+2026-12-11T02:24:59.520Z [INFO] ouroboros.gateway.history_reader: room_history_reader ready pid=70
+2026-12-11T02:25:07.810Z [INFO] server: Server shutting down...
+2026-12-11T02:25:07.888Z [INFO] supervisor.queue_publication: Queue snapshot not published (reason=server_shutdown): no supervisor queue in this process

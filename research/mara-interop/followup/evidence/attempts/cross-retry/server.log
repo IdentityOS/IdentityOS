@@ -1,0 +1,17 @@
+2026-12-11T02:31:24.777Z [INFO] server: Open-file limit 1048576 (hard 1048576)
+2026-12-11T02:31:24.778Z [INFO] ouroboros.server_entrypoint: Interpreter switch interval 1.0 ms
+2026-12-11T02:31:24.778Z [INFO] ouroboros.server_entrypoint: Garbage collector thresholds (20000, 10, 10)
+2026-12-11T02:31:25.831Z [INFO] ouroboros.review_pool_migration: settings: no review settings configured; the factory review rows run (1 reviewer rows)
+2026-12-11T02:31:25.889Z [INFO] server: Starting Ouroboros server on 127.0.0.1:18784
+2026-12-11T02:31:26.657Z [INFO] ouroboros.server_web: Main interface: builtin
+2026-12-11T02:31:29.204Z [WARNING] ouroboros.node_runtime: Playwright in this child has no reviewed Node (Node 24.22.3 is not prepared yet); its driver path /experiment/data/state/cx/node/24.22.3-linux-x64.g-061ec3e30621-00000000/node-standalone/bin/node becomes valid once the boot step, an acting consumer or a browser tool call outside read-only work prepares it. Set PLAYWRIGHT_NODEJS_PATH to choose one.
+2026-12-11T02:31:40.201Z [WARNING] server: The pinned Node for Playwright's driver was not prepared: managed Node download failed: ConnectError: [Errno -3] Temporary failure in name resolution
+2026-12-11T02:31:40.420Z [INFO] server: Dialogue ready: owner messages are accepted.
+2026-12-11T02:31:40.632Z [INFO] server: Host Service API listening on 127.0.0.1:8767
+2026-12-11T02:31:40.842Z [INFO] ouroboros.peer_door: Peer letters door listening on /experiment/data/state/peer/door.sock
+2026-12-11T02:31:45.570Z [INFO] server: Server shutting down...
+2026-12-11T02:31:47.522Z [WARNING] supervisor.git_ops: HEAD is detached at 06b34e247984 and no remote release line (*/ouroboros) contains it; not creating branch 'ouroboros'. Run `git switch -c <new-branch> HEAD (unused name), or git switch ouroboros (existing branch)` at the HEAD you mean if this is deliberate.
+2026-12-11T02:31:47.524Z [WARNING] supervisor.git_ops: Failed to check local tag v7.13.3: this server generation's stop has begun: command admission is closed
+2026-12-11T02:31:47.624Z [INFO] server: Local-dev server start detected — skipping bootstrap git reset.
+2026-12-11T02:31:47.624Z [INFO] supervisor.git_ops: Dependency sync installs nothing (managed_by_deployment; bootstrap_local_dev).
+2026-12-11T02:31:47.716Z [INFO] supervisor.queue_publication: Queue snapshot not published (reason=server_shutdown): no supervisor queue in this process

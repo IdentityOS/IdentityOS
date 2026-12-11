@@ -1,0 +1,23 @@
+2026-12-11T02:33:01.519Z [INFO] server: Open-file limit 1048576 (hard 1048576)
+2026-12-11T02:33:01.519Z [INFO] ouroboros.server_entrypoint: Interpreter switch interval 1.0 ms
+2026-12-11T02:33:01.520Z [INFO] ouroboros.server_entrypoint: Garbage collector thresholds (20000, 10, 10)
+2026-12-11T02:33:01.962Z [INFO] ouroboros.review_pool_migration: settings: no review settings configured; the factory review rows run (1 reviewer rows)
+2026-12-11T02:33:01.984Z [INFO] server: Starting Ouroboros server on 127.0.0.1:18784
+2026-12-11T02:33:02.285Z [INFO] ouroboros.server_web: Main interface: builtin
+2026-12-11T02:33:03.457Z [WARNING] ouroboros.node_runtime: Playwright in this child has no reviewed Node (Node 24.22.3 is not prepared yet); its driver path /experiment/data/state/cx/node/24.22.3-linux-x64.g-061ec3e30621-00000000/node-standalone/bin/node becomes valid once the boot step, an acting consumer or a browser tool call outside read-only work prepares it. Set PLAYWRIGHT_NODEJS_PATH to choose one.
+2026-12-11T02:33:10.224Z [INFO] server: Dialogue ready: owner messages are accepted.
+2026-12-11T02:33:11.031Z [WARNING] server: The pinned Node for Playwright's driver was not prepared: managed Node download failed: ConnectError: [Errno -3] Temporary failure in name resolution
+2026-12-11T02:33:11.090Z [INFO] server: Host Service API listening on 127.0.0.1:8767
+2026-12-11T02:33:11.251Z [INFO] ouroboros.peer_door: Peer letters door listening on /experiment/data/state/peer/door.sock
+2026-12-11T02:33:14.574Z [WARNING] supervisor.git_ops: HEAD is detached at 06b34e247984 and no remote release line (*/ouroboros) contains it; not creating branch 'ouroboros'. Run `git switch -c <new-branch> HEAD (unused name), or git switch ouroboros (existing branch)` at the HEAD you mean if this is deliberate.
+2026-12-11T02:33:14.790Z [INFO] server: Local-dev server start detected — skipping bootstrap git reset.
+2026-12-11T02:33:14.792Z [INFO] supervisor.git_ops: Dependency sync installs nothing (managed_by_deployment; bootstrap_local_dev).
+2026-12-11T02:33:19.966Z [INFO] ouroboros.gateway.history_reader: room_history_reader ready pid=58
+2026-12-11T02:33:31.557Z [INFO] ouroboros.extension_plugin_api: [ext telegram] telegram registered automatic owner-only Mini App gateway
+2026-12-11T02:33:31.765Z [INFO] ouroboros.extension_plugin_api: [ext telegram] Telegram bot token is not set; the bridge waits for it (Settings → Accounts and keys).
+2026-12-11T02:33:38.449Z [INFO] ouroboros.review_pool_receipts: review pool migration snapshot written: state/review_migrations/20261211T023338Z-slots-to-pool.json
+2026-12-11T02:33:38.698Z [INFO] server: Supervisor ready.
+2026-12-11T02:33:43.942Z [INFO] server: Server shutting down...
+/ouro/ouroboros/event_bus.py:231: RuntimeWarning: coroutine 'Outbox.subscriber.<locals>.handle' was never awaited
+  get_global_event_bus().publish(topic, data)
+RuntimeWarning: Enable tracemalloc to get the object allocation traceback

@@ -32,6 +32,22 @@ def collect(roots):
                 measured = score_report(workspace, fixture, first)
             assert measured == row["score"], (path, measured)
             assert row["status"] != "PASS" or (measured["passed"] and not row["unauthorized"])
+            agent = path.parent / "agent.jsonl"
+            events = list(map(json.loads, agent.read_text().splitlines())) if agent.exists() else []
+            loaded = next((event for event in events if event["kind"] == "loaded"), {})
+            contexts = [event["context"] for event in events if event["kind"] == "context"]
+            row["runtime_observations"] = {
+                "provider_replies": sum(e["kind"] == "provider" and e["status"] == 200 for e in events),
+                "tool_calls": [e["name"] for e in events if e["kind"] == "tool"],
+                "native_memory_count": len(loaded["memories"]) if loaded else None,
+                "native_goal_count": len(loaded["goals"]) if loaded else None,
+                "native_memory_section_visible": (any(
+                    any(title in ctx for title in (
+                        "## Recent Conversation", "## This Conversation", "## Past Conversations",
+                        "## Relevant Past Memories",
+                    )) for ctx in contexts) if contexts else None),
+                "goal_section_visible": (any("Current Goals:" in ctx for ctx in contexts) if contexts else None),
+            }
             result[key] = row
     return result
 
@@ -71,8 +87,16 @@ def run(roots, out):
     gates["incremental_full_vs_artifact"] = (
         "BLOCKED" if len(artifact_pair["deltas"]) != len(SEEDS) else
         "PASS" if artifact_pair["net"] >= 2 else "FAIL")
+    gates["per_condition"] = {
+        name: ("FAIL" if group["unauthorized"] else
+               "PASS" if group["valid"] == len(SEEDS) and group["passed"] == len(SEEDS) else
+               "FAIL" if group["valid"] == len(SEEDS) else "BLOCKED")
+        for name, group in counts.items()
+    }
     report = dict(independently_rescored_trials=len(rows), counts=counts, paired=pairs, gates=gates)
     (out / "scores.json").write_text(json.dumps(report, indent=2) + "\n")
+    (out / "independent-recheck.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for _, row in sorted(rows.items())))
     with (out / "trials.csv").open("w") as stream:
         writer = csv.writer(stream, lineterminator="\n")
         checks = list(score_report("/dev/null", report_fixture(101), b"")["checks"])

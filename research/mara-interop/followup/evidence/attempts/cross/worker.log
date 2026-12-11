@@ -1,0 +1,7 @@
+error: HTTP 503: supervisor is still starting
+Traceback (most recent call last):
+  File "/driver/ourorun.py", line 224, in <module>
+    worker()
+  File "/driver/ourorun.py", line 140, in worker
+    raise RuntimeError(f"Ouroboros native CLI returned {result.returncode}")
+RuntimeError: Ouroboros native CLI returned 2

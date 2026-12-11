@@ -1,0 +1,6 @@
+Traceback (most recent call last):
+  File "/driver/ourorun.py", line 230, in <module>
+    worker()
+  File "/driver/ourorun.py", line 135, in worker
+    raise RuntimeError("Ouroboros HTTP health did not become ready")
+RuntimeError: Ouroboros HTTP health did not become ready
