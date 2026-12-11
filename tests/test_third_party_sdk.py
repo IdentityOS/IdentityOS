@@ -114,7 +114,7 @@ class TestThirdPartySDK:
         assert "First deployment" in titles
         assert "Added memory system" in titles
 
-    def test_export_and_restore(self):
+    def test_export_and_restore(self, monkeypatch, tmp_path):
         """Portable JSON export/import preserves identity state."""
         export_path = os.path.join(tempfile.mkdtemp(), "portable.json")
 
@@ -124,6 +124,9 @@ class TestThirdPartySDK:
         agent.record_event("milestone", "v1 released", significance=5)
         agent.export(export_path)
 
+        # A backup installs into a fresh destination; it must never overwrite
+        # the source installation that produced it.
+        monkeypatch.setenv("IDENTITY_STORE_PATH", str(tmp_path / "restored"))
         restored = Identity.from_file(export_path)
         assert restored.name == "ExportBot"
 
@@ -144,7 +147,7 @@ class TestThirdPartySDK:
         assert "Review PR by Friday" in descriptions
         assert "Write documentation" in descriptions
 
-    def test_full_app_workflow(self):
+    def test_full_app_workflow(self, monkeypatch, tmp_path):
         """
         Simulate a real app: user signs up, has a conversation,
         identity learns, state persists.
@@ -172,6 +175,7 @@ class TestThirdPartySDK:
         companion.export(export_path)
 
         # Restore on a different device
+        monkeypatch.setenv("IDENTITY_STORE_PATH", str(tmp_path / "device-b"))
         restored = Identity.from_file(export_path)
 
         # Verify everything works after restore

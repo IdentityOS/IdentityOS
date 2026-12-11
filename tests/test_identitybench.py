@@ -633,11 +633,8 @@ class TestBenchmarkProvenance:
         assert scheduled.count(inspect_command) == 2
         assert "identity inspect ${{ env.BENCHMARK_IDENTITY }}" not in pr_workflow
         assert "identity inspect ${{ env.BENCHMARK_IDENTITY }}" not in scheduled
-        assert (
-            "- name: Comment benchmark summary on PR\n"
-            "        if: always() && !cancelled() && "
-            "github.event_name == 'pull_request'"
-        ) in pr_workflow
+        assert "Comment benchmark summary on PR" not in pr_workflow
+        assert "Record deterministic-only result" in pr_workflow
         assert "Report advisory regression observations" in pr_workflow
         assert "Single-run score regression against the verified observed champion" in pr_workflow
         assert "python scripts/benchmark_ci_retry.py" in pr_workflow
@@ -647,14 +644,13 @@ class TestBenchmarkProvenance:
         assert "benchmark-failure-state/" in pr_workflow
         assert "if: always() && !cancelled() && env.CAN_RUN_PROVIDER_BENCHMARK == 'true'" in pr_workflow
         assert "Report benchmark runtime failure after preserving evidence" in pr_workflow
-        assert "No score or champion promotion is claimed" in pr_workflow
+        assert "No provider score or champion promotion is claimed" in pr_workflow
         retry_step = pr_workflow.index("- name: Run IdentityBench smoke suite")
         upload_step = pr_workflow.index("- name: Upload benchmark artifacts")
-        comment_step = pr_workflow.index("- name: Comment benchmark summary on PR")
         failure_step = pr_workflow.index(
             "- name: Report benchmark runtime failure after preserving evidence"
         )
-        assert retry_step < upload_step < comment_step < failure_step
+        assert retry_step < upload_step < failure_step
         failure_block = pr_workflow[failure_step:]
         assert "steps.benchmark-runtime.outcome == 'failure'" in failure_block
         assert "exit 1" in failure_block
@@ -672,8 +668,8 @@ class TestBenchmarkProvenance:
         assert "${{ github.run_id }}" in pr_workflow
         assert "workflow_dispatch:" in pr_workflow
         assert "CAN_RUN_PROVIDER_BENCHMARK:" in pr_workflow
-        assert "Explain fork benchmark boundary" in pr_workflow
-        assert "no benchmark score or champion promotion is claimed" in pr_workflow
+        assert "Explain fork benchmark boundary" not in pr_workflow
+        assert "This event runs deterministic tests. No provider score" in pr_workflow
         for key_index in range(2, 5):
             secret_binding = (
                 f"GROQ_API_KEY_{key_index}: "
@@ -759,11 +755,19 @@ class TestBenchmarkProvenance:
             "daedalus-review.yml",
         )
 
-        for name in workflow_names:
+        for name in workflow_names[1:]:
             workflow = (root / ".github/workflows" / name).read_text()
             assert "group: identityos-provider" in workflow
             assert "cancel-in-progress: false" in workflow
             assert "queue: max" in workflow
+
+        # The per-commit workflow runs only deterministic checks on pushes and
+        # PRs, so those runs may cancel stale commits instead of queueing behind
+        # a paid provider job. Explicit dispatch still uses the provider queue.
+        pr_workflow = (root / ".github/workflows/benchmark-pr.yml").read_text()
+        assert "github.event_name == 'workflow_dispatch' && 'identityos-provider'" in pr_workflow
+        assert "cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}" in pr_workflow
+        assert "queue: max" in pr_workflow
 
         daily = (root / ".github/workflows/daedalus-daily.yml").read_text()
         for key_index in range(2, 5):

@@ -46,6 +46,7 @@ class ComposedContext:
     # Lets callers prove which context a generation was grounded in.
     source_ids: Dict[str, list] = field(default_factory=dict)
     _memory_offsets: list[tuple[str, str, int]] = field(default_factory=list, repr=False)
+    _fact_offsets: list[tuple[str, int]] = field(default_factory=list, repr=False)
 
     def render(self, separator: str = "\n\n") -> str:
         sections = []
@@ -482,6 +483,10 @@ class ContextComposer:
                         id_ for category, id_, end in ctx._memory_offsets
                         if category == source and end <= kept
                     ]
+            elif name == "identity_evolution_block":
+                ctx.source_ids["facts"] = [
+                    id_ for id_, end in ctx._fact_offsets if end <= kept
+                ]
         if overage <= 0:
             return
         for key in sorted(ctx.custom_blocks, key=lambda k: -len(ctx.custom_blocks[k])):
@@ -554,21 +559,26 @@ class ContextComposer:
 
         lines = ["## Identity (Evolved)"]
         has_any = False
+        marks: dict[str, int] = {}
+
+        def add_fact_line(fact, rendered: str) -> None:
+            lines.append(rendered)
+            fact_id = getattr(fact, "fact_id", None)
+            if ctx is not None and fact_id:
+                marks[fact_id] = len(lines)
 
         from .identity_facts import FactDomain
 
         active_facts = fact_store.active()
         if active_facts:
             has_any = True
-            rendered_ids = ctx.source_ids.setdefault("facts", []) if ctx is not None else []
             for f in active_facts:
-                if getattr(f, "id", None):
-                    rendered_ids.append(f.id)
                 confidence_pct = int(f.confidence * 100)
                 reinforced = f" (reinforced {f.times_reinforced}x)" if f.times_reinforced > 0 else ""
-                lines.append(
+                add_fact_line(
+                    f,
                     f"  - {f.field}: {f.value} "
-                    f"[confidence: {confidence_pct}%{reinforced}]"
+                    f"[confidence: {confidence_pct}%{reinforced}]",
                 )
 
         prefs = fact_store.by_domain(FactDomain.PREFERENCE)
@@ -576,14 +586,9 @@ class ContextComposer:
         if active_prefs:
             has_any = True
             lines.append("Preferences:")
-            if ctx is not None:
-                rendered_ids = ctx.source_ids.setdefault("facts", [])
-                for f in active_prefs:
-                    if getattr(f, "id", None):
-                        rendered_ids.append(f.id)
             for f in active_prefs:
                 label = f.field.split(".")[-1].replace("_", " ")
-                lines.append(f"  - {label}: {f.value}")
+                add_fact_line(f, f"  - {label}: {f.value}")
 
         beliefs = fact_store.by_domain(FactDomain.BELIEF)
         active_beliefs = [f for f in beliefs if f.status.value == "active"]
@@ -621,8 +626,13 @@ class ContextComposer:
         if not has_any:
             return ""
 
+        if ctx is not None:
+            for fact_id, line in marks.items():
+                ctx.source_ids.setdefault("facts", []).append(fact_id)
+                ctx._fact_offsets.append(
+                    (fact_id, sum(len(text) for text in lines[:line]) + line - 1)
+                )
         return "\n".join(lines)
-
     def _score_memory(
         self, frag: "MemoryFragment", query: Optional[str] = None,
     ) -> float:

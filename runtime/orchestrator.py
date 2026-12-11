@@ -660,13 +660,15 @@ class IdentityRuntime:
                 data = self._storage.load(identity_id, "_user_profile")
                 migrated = bool(data)
             if data:
+                if data.get("user_id", user_id) != user_id:
+                    raise ValueError("persisted user profile belongs to a different scope")
                 profile = UserProfile.from_dict(data)
                 profile.user_id = user_id
                 self._user_profiles[key] = profile
                 if migrated:
                     self._storage.save(identity_id, namespace, profile.to_dict())
-        except Exception:
-            pass
+        except Exception as exc:
+            self._emit_subsystem_failure("user_profile_load", exc, identity_id=identity_id)
 
     def _save_user_profile(
         self,

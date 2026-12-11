@@ -1,6 +1,7 @@
 """Use-case regressions: new-session recall, durable storage, and scope."""
 from core.memory import MemoryFragment, MemoryStore, PersistentMemoryStore
 from core.cognitive_engine import ContextComposer, ComposedContext
+import pytest
 
 
 def seed(store):
@@ -59,3 +60,33 @@ def test_natural_language_recall_survives_sqlite_restart(tmp_path):
                                         identity_id="mara", user_id="alice")
     assert [f.id for f in results] == [expected]
     assert restarted.search_keywords("what is it?", identity_id="mara", user_id="alice") == []
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_memory_ids_cannot_be_reassigned_between_users(tmp_path, persistent):
+    path = str(tmp_path / "scoped.sqlite")
+    store = PersistentMemoryStore(path) if persistent else MemoryStore()
+    store.add(MemoryFragment(id="collision", identity_id="mara", user_id="alice", content="Alice only"))
+    if persistent:
+        store = PersistentMemoryStore(path)
+    with pytest.raises(ValueError, match="different scope"):
+        store.add(MemoryFragment(id="collision", identity_id="mara", user_id="bob", content="Bob only"))
+    assert store.by_user("mara", "alice")[0].content == "Alice only"
+    assert not store.by_user("mara", "bob")
+
+
+def test_trim_does_not_claim_removed_facts_as_model_evidence():
+    from core.identity import IdentitySpec
+    from core.identity_facts import FactSource, FactStore
+
+    identity = IdentitySpec(id="mara", name="Mara")
+    store = FactStore()
+    for index in range(40):
+        store.merge_or_reinforce(f"identity.note_{index}", "x" * 40, .9, [],
+                                 FactSource.RUNTIME_INFERRED, evidence_id=f"fact-{index}")
+    composer = ContextComposer()
+    ctx = ComposedContext()
+    ctx.identity_evolution_block = composer._render_identity_evolution(identity, store, ctx)
+    assert len(ctx.source_ids["facts"]) == 40
+    composer.apply_budget(ctx, 10)
+    assert ctx.source_ids["facts"] == []

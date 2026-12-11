@@ -74,9 +74,12 @@ def _prepare_import_memories(runtime, identity_id: str, records):
         fragment = MemoryFragment.from_dict(data)
         canonical = fragment.to_dict()
         stored = runtime.memory_store.peek(fragment.id)
+        def stable(record):
+            return {k: v for k, v in record.items() if k not in ("last_accessed", "access_count")}
+
         for previous in (existing.get(fragment.id), planned.get(fragment.id),
                          stored.to_dict() if stored is not None else None):
-            if previous is not None and previous != canonical:
+            if previous is not None and stable(previous) != stable(canonical):
                 raise ValueError("conflicting imported memory ID")
         planned[fragment.id] = canonical
     return [(MemoryFragment.from_dict(data), key in existing)
@@ -1295,34 +1298,54 @@ class IdentityObject:
         return portable
 
     def import_(self, data: Dict[str, Any]) -> int:
-        """
-        Import data into this identity from a portable dict.
+        """Append memories, goals and intentions to this identity.
 
-        Returns the number of items imported.
+        Use :meth:`Identity.from_file` for a full backup. Incremental appends
+        are persisted per family, not an atomic replacement.
         """
+        from core.goals import Goal
+        from core.intentions import Intention
+
+        identity = data.get("identity")
+        if identity is not None and identity.get("id") != self._identity_id:
+            raise ValueError("import requires matching identity")
+        if (data.get("relationships") or data.get("user_profile") or data.get("user_profiles")
+                or (data.get("fact_store") or {}).get("facts")
+                or any(e.get("event_type") != "creation" for e in (data.get("timeline") or {}).get("events", []))):
+            raise ValueError("full backup state requires Identity.from_file in a fresh installation")
         prepared = _prepare_import_memories(self._runtime, self._identity_id, data.get("memories", []))
-        count = 0
+        pending = []
+        for namespace, cls, engine in (
+            ("goals", Goal, self._runtime.goal_engine),
+            ("intentions", Intention, self._runtime.intention_engine),
+        ):
+            additions = {}
+            for value in data.get(namespace, []):
+                if not isinstance(value, dict) or not isinstance(value.get("id"), str) or not value["id"]:
+                    raise ValueError(f"imported {namespace} record requires an ID")
+                candidate = cls.from_dict(value)
+                if candidate.metadata.setdefault("identity_id", self._identity_id) != self._identity_id:
+                    raise ValueError(f"foreign {namespace} record")
+                previous = additions.get(candidate.id) or engine.get(candidate.id)
+                if previous is not None:
+                    if previous.to_dict() != candidate.to_dict():
+                        raise ValueError(f"conflicting imported {namespace} ID")
+                else:
+                    additions[candidate.id] = candidate
+            if additions:
+                pending.append((namespace, engine, additions))
 
-        # Import goals
-        for gd in data.get("goals", []):
-            from core.goals import Goal
-            try:
-                self._runtime.goal_engine.add(Goal.from_dict(gd))
-                count += 1
-            except Exception:
-                pass
-
-        # Import intentions
-        for id_ in data.get("intentions", []):
-            from core.intentions import Intention
-            try:
-                self._runtime.intention_engine.add(Intention.from_dict(id_))
-                count += 1
-            except Exception:
-                pass
-
-        # Import memories without silently discarding malformed or foreign records.
-        count += _write_import_memories(self._runtime, prepared)
+        count = _write_import_memories(self._runtime, prepared)
+        for namespace, engine, additions in pending:
+            if self._runtime._storage is not None:
+                records = [item.to_dict() for item in engine.all()
+                           if item.metadata.get("identity_id") in (None, self._identity_id)]
+                self._runtime._storage.save(self._identity_id, namespace, {
+                    namespace: records + [item.to_dict() for item in additions.values()],
+                })
+            for item in additions.values():
+                engine.add(item)
+            count += len(additions)
         return count
 
     # ═══════════════════════════════════════════════════════════════════

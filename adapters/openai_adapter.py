@@ -447,7 +447,7 @@ class OpenAIAdapter(BaseAdapter):
         identity: Any,
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
-        retries: int = 3,
+        retries: int = 1,
         **kwargs
     ) -> str:
         # Extract execute_tool from kwargs so it doesn't crash the OpenAI client API

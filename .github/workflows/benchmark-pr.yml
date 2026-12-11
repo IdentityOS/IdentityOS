@@ -24,7 +24,7 @@ env:
 
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && 'identityos-provider' || format('identityos-tests-{0}', github.event.pull_request.number || github.ref) }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
   queue: max
 
 jobs:

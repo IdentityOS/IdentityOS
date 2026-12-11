@@ -5,7 +5,6 @@ import sys
 
 import pytest
 
-from core.identity_facts import FactSource
 from identityos import Identity
 
 
