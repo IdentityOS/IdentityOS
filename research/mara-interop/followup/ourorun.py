@@ -123,9 +123,12 @@ def worker():
                         break
                     try:
                         with urllib.request.urlopen(url + "/api/health", timeout=2) as response:
-                            if response.status == 200:
+                            boot = json.load(response)["boot"]
+                            if boot.get("tasks_ready"):
                                 ready = True
                                 break
+                            if boot.get("phase") == "failed":
+                                raise RuntimeError(f"Ouroboros boot failed: {boot.get('error')}")
                     except OSError:
                         time.sleep(1)
                 if not ready:
@@ -164,6 +167,8 @@ def run(args):
         relay.mkdir()
         workspace = scratch / "workspace"
         workspace.mkdir()
+        policy = scratch / "deployment.json"
+        policy.write_text('{"version":1,"access":{"max":"advanced"}}\n')
         (workspace / fixture["draft"]).write_bytes(original)
         cwd = Path(__file__).resolve().parent
         cmd = [
@@ -172,12 +177,13 @@ def run(args):
             "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
             "--ro-bind", str(args.venv.resolve()), "/venv", "--ro-bind", str(repo), "/ouro",
             "--ro-bind", str(args.archive.resolve()), "/archive", "--ro-bind", str(relay), "/relay",
+            "--ro-bind", str(policy), "/deployment.json", "--setenv", "OUROBOROS_DEPLOYMENT_POLICY", "/deployment.json",
             "--bind", str(workspace), "/work", "--bind", str(out), "/experiment", "--dir", "/home/mara",
             "--chdir", "/ouro", "--setenv", "PATH", "/usr/bin", "--setenv", "HOME", "/home/mara",
             "--setenv", "PYTHONPATH", "/ouro", "--setenv", "OUROBOROS_APP_ROOT", "/experiment",
             "--setenv", "OUROBOROS_REPO_DIR", "/ouro", "--setenv", "OUROBOROS_DATA_DIR", "/experiment/data",
             "--setenv", "OPENAI_COMPATIBLE_BASE_URL", f"http://127.0.0.1:{GATEWAY}/v1",
-            "--setenv", "OUROBOROS_MODEL", f"openai-compatible/{PRIMARY}", "--setenv", "OUROBOROS_MAX_ROUNDS", "8",
+            "--setenv", "OUROBOROS_MODEL", f"openai-compatible::{PRIMARY}", "--setenv", "OUROBOROS_MAX_ROUNDS", "8",
             "--setenv", "OUROBOROS_CONTEXT_MODE", "nano", "--setenv", "OUROBOROS_TASK_REVIEW_MODE", "off",
             "--setenv", "OUROBOROS_CONSCIOUSNESS_AUTONOMY", "off",
         ]

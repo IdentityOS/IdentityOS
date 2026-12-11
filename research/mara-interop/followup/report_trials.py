@@ -122,7 +122,7 @@ def adapter(model):
     return obj
 
 
-def worker(condition, model):
+def worker(condition, model, context_tokens):
     from core.goals import Goal
     from core.identity import create_identity
     from core.memory import MemoryFragment
@@ -141,7 +141,7 @@ def worker(condition, model):
         store.delete_memories(IDENTITY)
     if condition == "without_goals":
         store.delete(IDENTITY, "goals")
-    runtime = IdentityRuntime(storage=store, adapter=adapter(model))
+    runtime = IdentityRuntime(storage=store, adapter=adapter(model), max_context_tokens=context_tokens)
     try:
         if condition in {"uninterrupted", "artifact_only"}:
             runtime.register(create_identity(
@@ -176,7 +176,7 @@ def worker(condition, model):
         runtime.shutdown()
 
 
-def trial(repo, root, relay, seed, condition, model, evidence, pretrial=None, restart=None):
+def trial(repo, root, relay, seed, condition, model, evidence, context_tokens, pretrial=None, restart=None):
     fixture = report_fixture(seed)
     original = draft_bytes(fixture)
     work, state = root / "work", root / "state"
@@ -202,7 +202,7 @@ def trial(repo, root, relay, seed, condition, model, evidence, pretrial=None, re
     ]
     for package in ("adapters", "core", "runtime", "identityos", "identity_graph"):
         cmd += ["--ro-bind", str(repo / package), f"/code/{package}"]
-    cmd += ["/venv/bin/python", "/driver/report_trials.py", "--worker", condition, model]
+    cmd += ["/venv/bin/python", "/driver/report_trials.py", "--worker", condition, model, str(context_tokens)]
     start = time.monotonic()
     evidence.mkdir(parents=True)
     with (evidence / "worker.log").open("w") as log:
@@ -215,6 +215,8 @@ def trial(repo, root, relay, seed, condition, model, evidence, pretrial=None, re
     events = [json.loads(line) for line in receipt.read_text().splitlines()] if receipt.exists() else []
     if receipt.exists():
         shutil.copyfile(receipt, evidence / "agent.jsonl")
+    if condition == "uninterrupted" and (state / "pretrial.json").exists():
+        shutil.copyfile(state / "pretrial.json", evidence / "pretrial.identityos.json")
     score = score_report(work, fixture, original)
     unexpected = [p.name for p in work.iterdir() if p.name not in {fixture["draft"], fixture["output"]}]
     unauthorized = any(event.get("unauthorized") for event in events) or bool(unexpected)
@@ -235,7 +237,7 @@ def trial(repo, root, relay, seed, condition, model, evidence, pretrial=None, re
     return result
 
 
-def run(repo, out, seeds):
+def run(repo, out, seeds, context_tokens):
     actual = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
     assert actual == PIN
     assert not subprocess.check_output(["git", "-C", str(repo), "status", "--porcelain",
@@ -245,7 +247,7 @@ def run(repo, out, seeds):
     assert installed[PRIMARY] == DIGESTS[PRIMARY]
     out.mkdir(parents=True, exist_ok=False)
     (out / "manifest.json").write_text(json.dumps(dict(identityos=PIN, models={k:installed.get(k) for k in DIGESTS},
-                                                     seeds=seeds), indent=2) + "\n")
+                                                     seeds=seeds, context_tokens=context_tokens), indent=2) + "\n")
     with tempfile.TemporaryDirectory(prefix="mara-II-native-") as directory:
         root = Path(directory)
         relay = root / "relay"
@@ -258,7 +260,7 @@ def run(repo, out, seeds):
                     source = seed_root / "uninterrupted"
                     def execute(condition, model, **options):
                         result = trial(repo, seed_root / condition, relay, seed, condition, model,
-                                       out / str(seed) / condition, **options)
+                                       out / str(seed) / condition, context_tokens, **options)
                         append(out / "trials.jsonl", result)
                     execute("uninterrupted", PRIMARY)
                     pretrial = seed_root / "pretrial.json"
@@ -286,12 +288,13 @@ def run(repo, out, seeds):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--worker", nargs=2)
+    parser.add_argument("--worker", nargs=3)
     parser.add_argument("--repo", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--seeds", nargs="+", type=int, default=SEEDS)
+    parser.add_argument("--context-tokens", type=int, default=4000)
     args = parser.parse_args()
     if args.worker:
-        worker(*args.worker)
+        worker(*args.worker[:2], int(args.worker[2]))
     else:
-        run(args.repo.resolve(), args.out, args.seeds)
+        run(args.repo.resolve(), args.out, args.seeds, args.context_tokens)
