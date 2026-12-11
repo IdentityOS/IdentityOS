@@ -166,3 +166,19 @@ def test_compact_retains_recent_turn_for_elliptical_new_session():
         identity=IdentitySpec(id="mara", name="Mara"), memory_store=store,
         user_id="alice", session_id="new", query="Continue.")
     assert previous.id in ctx.source_ids["recent"]
+
+
+def test_compact_does_not_expand_links_without_explicit_user_scope():
+    store = MemoryStore()
+    source = MemoryFragment(id="source", identity_id="mara", user_id="alice",
+                            session_id="old", content="Hidden linked detail.")
+    task = MemoryFragment(id="task", identity_id="mara", user_id="alice",
+                          session_id="old", content="Finish the report.",
+                          related_memory_ids=[source.id])
+    store.add(source)
+    store.add(task)
+    ctx = ContextComposer(max_tokens=100000, compact_context=True).compose(
+        identity=IdentitySpec(id="mara", name="Mara"), memory_store=store,
+        session_id="new", query="Finish the report.")
+    assert task.id in ctx.source_ids["memory"]
+    assert source.id not in ctx.source_ids["memory"]

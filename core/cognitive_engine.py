@@ -769,7 +769,8 @@ class ContextComposer:
                     for _, _, frag in selected:
                         add_fragment(frag, "memory", f"  [{frag.memory_type.value.upper()}] {frag.content}")
 
-        if self.compact_context and sources and top_k > 0:
+        if (self.compact_context and sources and top_k > 0
+                and identity_id and user_id is not None):
             # Follow explicit one-hop links only inside the already authorized
             # candidate set. Do not infer links from equal content or disclose
             # an out-of-scope/missing record's existence. This is related
