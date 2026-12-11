@@ -118,7 +118,9 @@ def worker():
             try:
                 url = f"http://127.0.0.1:{PORT}"
                 ready = False
-                for _ in range(90):
+                boot = None
+                deadline = time.monotonic() + 100
+                while time.monotonic() < deadline:
                     if server.poll() is not None:
                         break
                     try:
@@ -130,9 +132,11 @@ def worker():
                             if boot.get("phase") == "failed":
                                 raise RuntimeError(f"Ouroboros boot failed: {boot.get('error')}")
                     except OSError:
-                        time.sleep(1)
+                        pass
+                    time.sleep(1)
                 if not ready:
-                    raise RuntimeError("Ouroboros HTTP health did not become ready")
+                    append(out / "native-transfer.jsonl", dict(last_boot=boot, server_exit=server.poll()))
+                    raise RuntimeError("Ouroboros supervisor did not admit tasks")
                 env = dict(os.environ, OUROBOROS_URL=url)
                 result = subprocess.run([
                     *cli, "--url", url, "run", "--workspace", "/work", "--memory-mode", "shared",
