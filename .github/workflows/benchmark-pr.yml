@@ -22,19 +22,65 @@ env:
   BENCHMARK_BASELINE_REF: ${{ github.event_name == 'pull_request' && github.base_ref || github.event_name == 'workflow_dispatch' && github.event.repository.default_branch || github.ref_name }}
   CAN_RUN_PROVIDER_BENCHMARK: ${{ github.event_name == 'workflow_dispatch' }}
 
-concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && 'identityos-provider' || format('identityos-tests-{0}', github.event.pull_request.number || github.ref) }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
-  queue: max
-
 jobs:
   benchmark:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
       contents: read
-      checks: write
+    concurrency:
+      group: identityos-tests-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          ref: ${{ inputs.target_ref || github.sha }}
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run unit tests
+        run: |
+          set -o pipefail
+          python -m pytest tests/ -v --tb=short 2>&1 | tee test-results.txt
+
+      - name: Upload deterministic test results
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deterministic-test-results
+          if-no-files-found: warn
+          path: test-results.txt
+
+      - name: Record deterministic-only result
+        if: always() && !cancelled() && env.CAN_RUN_PROVIDER_BENCHMARK != 'true'
+        run: |
+          {
+            echo "## Provider benchmark intentionally not executed"
+            echo
+            echo "This event runs deterministic tests. No provider score or champion promotion is claimed."
+            echo "Maintainers can benchmark a reviewed ref via workflow_dispatch."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  provider-smoke:
+    if: github.event_name == 'workflow_dispatch'
+    needs: benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      checks: write
+    concurrency:
+      group: identityos-provider
+      cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@v4
         with:
@@ -70,11 +116,6 @@ jobs:
           else
             identity create --name "BenchmarkBot" --id ${{ env.BENCHMARK_IDENTITY }} --persona "benchmark"
           fi
-
-      - name: Run unit tests
-        run: |
-          set -o pipefail
-          python -m pytest tests/ -v --tb=short 2>&1 | tee test-results.txt
 
       - name: Run IdentityBench smoke suite
         if: env.CAN_RUN_PROVIDER_BENCHMARK == 'true'
@@ -126,7 +167,6 @@ jobs:
             endurance-report.md
             regression-check.txt
             benchmark-failure-state/
-            test-results.txt
             .identitybench/
 
       - name: Report benchmark runtime failure after preserving evidence
@@ -134,13 +174,3 @@ jobs:
         run: |
           echo "::error::Provider benchmark failed after a bounded clean-state retry; raw evidence was preserved."
           exit 1
-
-      - name: Record deterministic-only result
-        if: always() && !cancelled() && env.CAN_RUN_PROVIDER_BENCHMARK != 'true'
-        run: |
-          {
-            echo "## Provider benchmark intentionally not executed"
-            echo
-            echo "This event runs deterministic tests. No provider score or champion promotion is claimed."
-            echo "Maintainers can benchmark a reviewed ref via workflow_dispatch."
-          } >> "$GITHUB_STEP_SUMMARY"

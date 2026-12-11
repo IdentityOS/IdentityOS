@@ -765,9 +765,18 @@ class TestBenchmarkProvenance:
         # PRs, so those runs may cancel stale commits instead of queueing behind
         # a paid provider job. Explicit dispatch still uses the provider queue.
         pr_workflow = (root / ".github/workflows/benchmark-pr.yml").read_text()
-        assert "github.event_name == 'workflow_dispatch' && 'identityos-provider'" in pr_workflow
-        assert "cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}" in pr_workflow
-        assert "queue: max" in pr_workflow
+        deterministic, provider = pr_workflow.split("  provider-smoke:", 1)
+        assert "group: identityos-tests-" in deterministic
+        assert "cancel-in-progress: true" in deterministic
+        assert "queue: max" not in deterministic
+        assert "secrets." not in deterministic
+        assert "Upload deterministic test results" in deterministic
+        assert "if: github.event_name == 'workflow_dispatch'" in provider
+        assert "needs: benchmark" in provider
+        assert "group: identityos-provider" in provider
+        assert "cancel-in-progress: false" in provider
+        assert "queue: max" in provider
+        assert "cancel-in-progress: true" not in provider
 
         daily = (root / ".github/workflows/daedalus-daily.yml").read_text()
         for key_index in range(2, 5):
