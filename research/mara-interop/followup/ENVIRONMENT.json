@@ -1,0 +1,16 @@
+{
+  "preparation_commit": "324010fcc6e128d2f3bcfb607692836b661e4c03",
+  "execution_preregistration_commit": "4f3e40e997997195fb18268bbd0eee66fb32243c",
+  "ouroboros": "06b34e2479846de1d1a5bb360582d023d98a89b4",
+  "identityos_baseline": "91ae328e69b3edf14491ac85c8e3b27ed5fd661f",
+  "identityos_candidate": "fb9ce912b719d9a107e497a617e64f69c434b002",
+  "ouroboros_runtime_lock_sha256": "bb212988d451e940e7ae418d4200c6db2f9a641fe371fe4f007768e0feed95a6",
+  "identityos_dependency_lock": "../reproduction-requirements.txt",
+  "python": "3.12.3",
+  "platform": "Linux x86_64, Bubblewrap with separate network namespace",
+  "ollama": "0.32.15",
+  "primary_model": "phi4-mini:latest",
+  "primary_model_digest": "78fad5d182a7c33065e153a5f8ba210754207ba9d91973f57dffa7f487363753",
+  "alternate_model": "llama3.2:1b",
+  "alternate_model_digest": "baf6a787fdffd633537aa2eb51cfd54cb93ff08e28040095462bb63daf552878"
+}

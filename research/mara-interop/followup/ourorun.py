@@ -139,7 +139,7 @@ def worker():
                     raise RuntimeError("Ouroboros supervisor did not admit tasks")
                 env = dict(os.environ, OUROBOROS_URL=url)
                 result = subprocess.run([
-                    *cli, "--url", url, "run", "--workspace", "/work", "--memory-mode", "shared",
+                    *cli, "--url", url, "run", "--workspace", "/work", "--memory-mode", "forked",
                     "--jsonl", "--no-stream", "--timeout", "475", "--execution-timeout", "475",
                     "--disable-tools", ",".join(disabled), PROMPT,
                 ], env=env, stdout=sys.stdout, stderr=sys.stderr, check=False)
