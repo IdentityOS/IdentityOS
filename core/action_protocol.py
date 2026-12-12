@@ -35,6 +35,13 @@ from core.capabilities.contracts import (
 _ACTION_LINE = re.compile(r"(?im)^\s*action\s*:\s*(.+?)\s*$")
 _DONE_LINE = re.compile(r"(?im)^\s*(done|task complete)\s*[.!]?\s*$")
 _SHORT_SAFE = re.compile(r"[^a-z0-9_]+")
+# A strict subset of JavaScript object literal syntax that small models emit:
+# {path: "draft.csv", content: "a,b"} — identifier keys, scalar string/number/
+# boolean/null values, no nesting and no code. It is converted to JSON and then
+# validated by the same contract; nothing is inferred beyond the literal.
+_RELAXED_PAIR = re.compile(
+    r"""\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|-?\d+(?:\.\d+)?|true|false|null)\s*(?:,|$)"""
+)
 
 
 @dataclass(frozen=True)
@@ -157,6 +164,30 @@ def _resolve(name: str, catalog: list[dict[str, Any]]) -> dict[str, Any] | None:
     return None
 
 
+def _relaxed_object(raw: str) -> dict[str, Any] | None:
+    body = raw.strip()
+    if not (body.startswith("{") and body.endswith("}")):
+        return None
+    inner = body[1:-1]
+    pairs: dict[str, Any] = {}
+    position = 0
+    while position < len(inner):
+        match = _RELAXED_PAIR.match(inner, position)
+        if match is None:
+            return None
+        name, literal = match.group(1), match.group(2)
+        if name in pairs:
+            return None
+        if literal.startswith("'"):
+            literal = '"' + literal[1:-1].replace('"', '\\"') + '"'
+        try:
+            pairs[name] = json.loads(literal)
+        except json.JSONDecodeError:
+            return None
+        position = match.end()
+    return pairs or None
+
+
 def _payload(raw: str) -> Any:
     raw = raw.strip()
     if not raw:
@@ -167,7 +198,13 @@ def _payload(raw: str) -> Any:
         body = _balanced_object(raw)
         if body is None:
             raise
-        return json.loads(body)
+        try:
+            return json.loads(body)
+        except json.JSONDecodeError:
+            relaxed = _relaxed_object(body)
+            if relaxed is None:
+                raise
+            return relaxed
 
 
 def parse_action(text: str, tool_defs: Iterable[dict[str, Any]]) -> ActionParse:
@@ -187,23 +224,57 @@ def parse_action(text: str, tool_defs: Iterable[dict[str, Any]]) -> ActionParse:
                 candidate = None
             if isinstance(candidate, dict) and "action" in candidate:
                 token = str(candidate.get("action") or "")
-                args = candidate.get("args", candidate.get("arguments"))
+                args = candidate.get("args", candidate.get("arguments", candidate.get("parameters")))
                 if not isinstance(args, dict):
                     return ActionParse(None, "action JSON requires an args object", True)
                 return _validated(token, args, catalog)
+            if isinstance(candidate, dict) and "name" in candidate:
+                # Some small models emit the tool object itself instead of an
+                # ACTION line: {"name": "<tool>", "parameters": {...}}. Accept
+                # only that exact shape, and only when the name resolves and
+                # the arguments validate against the offered contract. No
+                # competing argument source is merged.
+                token = str(candidate.get("name") or "")
+                args = candidate.get("parameters", candidate.get("arguments"))
+                if isinstance(args, dict) and set(candidate) <= {"name", "parameters", "arguments"}:
+                    return _validated(token, args, catalog)
+                return ActionParse(None, "tool JSON requires name and a parameters object", True)
         return ActionParse(None, None, False)
 
     remainder = match.group(1).strip()
     token, _, rest = remainder.partition(" ")
-    try:
-        args = _payload(rest) if rest.strip() else None
-    except json.JSONDecodeError:
+    item = _resolve(token, catalog)
+    if item is None:
+        names = ", ".join(entry["short"] for entry in catalog)
+        return ActionParse(None, f"unknown action {token!r}; choose one of: {names}", True)
+    if not rest.strip():
         return ActionParse(
             None,
-            "arguments must be one JSON object, for example "
+            f"invalid arguments for {item['short']}: missing arguments; "
+            'reply with one JSON object, for example '
             'ACTION: read_file {"path": "draft.csv"}',
             True,
         )
+    try:
+        args = _payload(rest)
+    except json.JSONDecodeError:
+        # A single required string may be passed bare: `ACTION: read_file draft.csv`.
+        # This is deterministic only when the contract has exactly one required
+        # string property; anything else remains invalid rather than guessed.
+        schema = item["schema"]
+        required = [name for name in (schema.get("required") or [])]
+        properties = schema.get("properties") or {}
+        bare = rest.strip().strip("`'\"")
+        if (len(required) == 1 and properties.get(required[0], {}).get("type") == "string"
+                and bare and all(ch not in bare for ch in "{}[]")):
+            args = {required[0]: bare}
+        else:
+            return ActionParse(
+                None,
+                "arguments must be one JSON object, for example "
+                'ACTION: read_file {"path": "draft.csv"}',
+                True,
+            )
     if not isinstance(args, dict):
         return ActionParse(
             None,

@@ -181,8 +181,35 @@ class MemoryStats:
 _QUERY_STOPWORDS = frozenset("a an the i me my you your is are was were be been to of in on at for from with and or it this that what which who how do does did can could would should please tell about".split())
 
 
+# General lexical equivalences, not benchmark answers. They let a request such
+# as "finalize the summary" reach a stored "finish the report" episode without
+# claiming to be semantic search. Expansion affects candidate lookup only; the
+# original terms still score matches.
+_SYNONYMS = {
+    "finalize": {"finish", "complete", "conclude"},
+    "finalise": {"finish", "complete", "conclude"},
+    "finish": {"complete", "conclude", "finalize"},
+    "complete": {"finish", "conclude", "finalize"},
+    "summary": {"report", "digest", "overview"},
+    "report": {"summary", "document"},
+    "remember": {"recall", "memory"},
+    "recall": {"remember", "memory"},
+    "delete": {"remove", "erase"},
+    "remove": {"delete", "erase"},
+    "buy": {"purchase"},
+    "purchase": {"buy"},
+}
+
+
 def memory_query_terms(text: str) -> set[str]:
     return {word for word in re.findall(r"[^\W_]+", text.casefold()) if word not in _QUERY_STOPWORDS}
+
+
+def expand_query_terms(terms: set[str]) -> set[str]:
+    expanded = set(terms)
+    for term in terms:
+        expanded.update(_SYNONYMS.get(term, ()))
+    return expanded
 
 
 def memory_query_match(fragment: MemoryFragment, query: str | set[str]) -> tuple[float, int]:
@@ -211,6 +238,40 @@ class MemoryStore:
     def __init__(self) -> None:
         self._fragments: Dict[str, MemoryFragment] = {}
         self._scopes: dict[str, dict[str, dict[str, MemoryFragment]]] = {}
+        # Token -> fragment ids. Built lazily from the in-process fragments and
+        # maintained on add/remove so a hot query never scans every record.
+        self._index: dict[str, set[str]] = {}
+        self._index_ready = False
+
+    # ── Lexical index ────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _tokens(fragment: MemoryFragment) -> set[str]:
+        return memory_query_terms(" ".join([fragment.content or "", *fragment.tags]))
+
+    def _index_add(self, fragment: MemoryFragment) -> None:
+        for token in self._tokens(fragment):
+            self._index.setdefault(token, set()).add(fragment.id)
+
+    def _index_remove(self, fragment: MemoryFragment) -> None:
+        for token in self._tokens(fragment):
+            bucket = self._index.get(token)
+            if bucket is not None:
+                bucket.discard(fragment.id)
+                if not bucket:
+                    self._index.pop(token, None)
+
+    def _ensure_index(self) -> None:
+        if self._index_ready:
+            return
+        self._index = {}
+        for fragment in self._fragments.values():
+            self._index_add(fragment)
+        self._index_ready = True
+
+    def reindex(self) -> None:
+        self._index_ready = False
+        self._ensure_index()
 
     # ── CRUD ──────────────────────────────────────────────────────────────────
 
@@ -221,8 +282,11 @@ class MemoryStore:
         previous = self._fragments.get(fragment.id)
         if previous is not None and (previous.identity_id, previous.user_id) != (fragment.identity_id, fragment.user_id):
             raise ValueError("memory ID already belongs to a different scope")
+        if previous is not None:
+            self._index_remove(previous)
         self._fragments[fragment.id] = fragment
         self._scopes.setdefault(fragment.identity_id, {}).setdefault(fragment.user_id, {})[fragment.id] = fragment
+        self._index_add(fragment)
         return fragment
 
     def get(self, fragment_id: str) -> Optional[MemoryFragment]:
@@ -239,6 +303,7 @@ class MemoryStore:
         fragment = self._fragments.pop(fragment_id, None)
         if fragment is None:
             return False
+        self._index_remove(fragment)
         users = self._scopes.get(fragment.identity_id, {})
         bucket = users.get(fragment.user_id)
         if bucket is not None:
@@ -331,13 +396,17 @@ class MemoryStore:
         terms = memory_query_terms(query)
         if limit <= 0 or not terms:
             return []
-        if identity_id and user_id is not None:
-            frags = self.by_user(identity_id, user_id)
-        else:
-            frags = self.by_identity(identity_id) if identity_id else self.all()
-            if user_id is not None:
-                frags = [f for f in frags if f.user_id in ("", user_id)]
-        ranked = [(memory_query_match(f, terms), f) for f in frags]
+        self._ensure_index()
+        scoring_terms = expand_query_terms(terms)
+        candidates: set[str] = set()
+        for token in scoring_terms:
+            candidates.update(self._index.get(token, ()))
+        frags = [self._fragments[fid] for fid in candidates if fid in self._fragments]
+        if identity_id:
+            frags = [f for f in frags if f.identity_id == identity_id]
+        if user_id is not None:
+            frags = [f for f in frags if f.user_id in (user_id, "")]
+        ranked = [(memory_query_match(f, scoring_terms), f) for f in frags]
         ranked = [(match, f) for match, f in ranked if match[1]]
         ranked.sort(key=lambda pair: (pair[0], pair[1].importance, pair[1].created_at, pair[1].id), reverse=True)
         return [f for _, f in ranked[:limit]]
@@ -704,6 +773,29 @@ class PersistentMemoryStore(MemoryStore):
             return [self._row_to_fragment(row) for row in rows]
         finally:
             conn.close()
+
+    def _ensure_index(self) -> None:
+        """Warm the in-process lexical index from SQLite once after restart.
+
+        The first query after a process restart pays one bounded table read;
+        subsequent queries use the same inverted index as the in-memory store.
+        No query scans the table, and no record is fetched from another scope.
+        """
+        if self._index_ready:
+            return
+        conn = sqlite3.connect(self.db_path)
+        try:
+            rows = conn.execute("SELECT * FROM core_memories").fetchall()
+        finally:
+            conn.close()
+        for row in rows:
+            MemoryStore.add(self, self._row_to_fragment(row))
+        self._index_ready = True
+
+    def search_keywords(self, query: str, identity_id: str = "", limit: int = 10,
+                        user_id: Optional[str] = None):
+        self._ensure_index()
+        return super().search_keywords(query, identity_id, limit, user_id)
 
     def search(
         self,

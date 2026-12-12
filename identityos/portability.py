@@ -47,11 +47,64 @@ class PortabilityError(ValueError):
     """An export or import failed validation without changing destination state."""
 
 
+def _source_refs(value: Any) -> list[str]:
+    """Collect declared source references without inventing or normalising them."""
+    found: list[str] = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in {"source_ids", "evidence_ids"}:
+                if isinstance(item, dict):
+                    for nested in item.values():
+                        if isinstance(nested, list):
+                            found.extend(str(x) for x in nested if isinstance(x, str))
+                elif isinstance(item, list):
+                    found.extend(str(x) for x in item if isinstance(x, str))
+            else:
+                found.extend(_source_refs(item))
+    elif isinstance(value, list):
+        for item in value:
+            found.extend(_source_refs(item))
+    return found
+
+
+def audit_evidence_graph(namespaces: Mapping[str, Any], memories: Any) -> dict[str, Any]:
+    """Return resolvable and unresolved references in the exported scope.
+
+    A reference is resolvable only when the referenced record is itself inside
+    this identity's export. Nothing foreign is followed: an ID that points
+    outside the payload is quarantined, never fetched from another identity.
+    """
+    available: set[str] = set()
+    for memory in memories or []:
+        if isinstance(memory, Mapping) and memory.get("id"):
+            available.add(str(memory["id"]))
+    for namespace, data in namespaces.items():
+        if namespace == "fact_store" and isinstance(data, Mapping):
+            for fact in data.get("facts", []) or []:
+                if isinstance(fact, Mapping) and (fact.get("fact_id") or fact.get("id")):
+                    available.add(str(fact.get("fact_id") or fact.get("id")))
+        if namespace == "timeline" and isinstance(data, Mapping):
+            for event in data.get("events", []) or []:
+                if isinstance(event, Mapping) and event.get("id"):
+                    available.add(str(event["id"]))
+    referenced = sorted({ref for ref in _source_refs(dict(namespaces)) + _source_refs(list(memories or []))})
+    unresolved = [ref for ref in referenced if ref not in available]
+    return {
+        "status": "complete" if not unresolved else "quarantined",
+        "referenced": len(referenced),
+        "resolved": len(referenced) - len(unresolved),
+        "unresolved_source_ids": unresolved,
+        "policy": ("references preserved verbatim; unresolved records are not followed "
+                   "across identity scope"),
+    }
+
+
 def export_identity(
     identity_id: str,
     destination: str | Path,
     *,
     paths: IdentityOSPaths | None = None,
+    allow_quarantine: bool = False,
 ) -> dict[str, Any]:
     selected = paths or get_paths()
     backend = JSONFileBackend(str(selected.identity_store))
@@ -71,6 +124,11 @@ def export_identity(
             excluded.append(namespace)
 
     memories = _sanitize(backend.load_memories(identity_id), secret_store)
+    evidence_graph = audit_evidence_graph(namespaces, memories)
+    if evidence_graph["unresolved_source_ids"] and not allow_quarantine:
+        raise PortabilityError(
+            "portable archive would contain unresolvable evidence references; "
+            "rerun with allow_quarantine=True to preserve them explicitly")
     payload: dict[str, Any] = {
         "format": PORTABLE_FORMAT,
         "schema_version": PORTABLE_SCHEMA_VERSION,
@@ -78,6 +136,7 @@ def export_identity(
         "identity_id": identity_id,
         "namespaces": namespaces,
         "memories": memories,
+        "evidence_graph": evidence_graph,
         "exclusions": {
             "namespaces": excluded,
             "always": [
@@ -99,6 +158,7 @@ def export_identity(
         "content_sha256": payload["sha256"],
         "namespace_count": len(namespaces),
         "memory_count": len(memories),
+        "evidence_graph": evidence_graph,
         "excluded_namespaces": excluded,
     }
 

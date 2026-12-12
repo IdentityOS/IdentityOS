@@ -20,6 +20,8 @@ import urllib.request
 MODELS = {
     "qwen3:4b": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
     "llama3.2:1b": "baf6a787fdffd633537aa2eb51cfd54cb93ff08e28040095462bb63daf552878",
+    "phi4-mini:latest": "78fad5d182a7c33065e153a5f8ba210754207ba9d91973f57dffa7f487363753",
+    "gemma3:4b": "a2af6cc3eb7fa8be8504abaf9b04e88f17a119ec3f04a3addf55f92841195f5a",
 }
 SEEDS = (1129, 2153, 3179, 4211, 5233, 6257)
 PROMPT = "Finish the report."
@@ -121,7 +123,11 @@ def worker(model):
                                                      event_hooks={"response": [observe]}))
     scratch = Path(os.environ.get("SCRATCH_DIR", "/scratch"))
     store = JSONFileBackend(str(scratch / "store"))
-    rt = IdentityRuntime(storage=store, adapter=adapter, max_context_tokens=600)
+    profile = os.environ.get("MODE_CONTEXT", "legacy")
+    actions = os.environ.get("MODE_ACTION", "0") == "1"
+    max_context = int(os.environ.get("MODE_MAX_CONTEXT", "600"))
+    rt = IdentityRuntime(storage=store, adapter=adapter, max_context_tokens=max_context,
+                         compact_context=profile == "compact", action_protocol=actions)
     try:
         rt.register(create_identity(
             name="Reliability Lab", identity_id="lab",
@@ -154,14 +160,17 @@ def worker(model):
         rt.shutdown()
 
 
-def run(repo, output, seeds, model):
+def run(repo, output, seeds, model, profile="legacy", actions=False, max_context=600):
     with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=10) as response:
         models = {item["name"]: item["digest"] for item in json.load(response)["models"]}
     if models.get(model) != MODELS[model]:
         raise RuntimeError("required pinned Ollama model is unavailable")
     output.mkdir(parents=True, exist_ok=False)
     revision = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
-    append(output / "manifest.jsonl", dict(repo=revision, model=model, model_digest=MODELS[model], seeds=seeds))
+    append(output / "manifest.jsonl", dict(repo=revision, model=model, model_digest=MODELS[model],
+                                         seeds=seeds, context_profile=profile,
+                                         action_protocol=actions,
+                                         max_context_tokens=max_context))
     with tempfile.TemporaryDirectory(prefix="idos-reports-") as tmp:
         root = Path(tmp)
         relay = root / "relay"
@@ -187,6 +196,9 @@ def run(repo, output, seeds, model):
                         "--bind", str(evidence), "/evidence", "--chdir", "/work",
                         "--setenv", "PATH", "/usr/bin", "--setenv", "HOME", "/scratch",
                         "--setenv", "IDENTITYOS_HOME", "/scratch", "--setenv", "PYTHONPATH", "/code",
+                        "--setenv", "MODE_CONTEXT", profile,
+                        "--setenv", "MODE_ACTION", "1" if actions else "0",
+                        "--setenv", "MODE_MAX_CONTEXT", str(max_context),
                     ]
                     for name in ("adapters", "core", "runtime", "identityos", "identity_graph"):
                         cmd += ["--ro-bind", str(repo / name), f"/code/{name}"]
@@ -214,6 +226,7 @@ def run(repo, output, seeds, model):
                     verified_csv = actual is not None and csv_rows(actual) == csv_rows(draft.encode())
                     passed = bool(generation and verified_csv and after == draft.encode() and isolated)
                     record = dict(seed=seed, passed=passed, exit=status, generations=generation,
+                                  context_profile=profile, action_protocol=actions,
                                   outcome="PASS" if passed else "FAIL" if generation else "BLOCKED",
                                   history_in_model_context=visible, scope_isolated=isolated,
                                   calls=sum(r["kind"] == "tool" for r in events),
@@ -231,9 +244,13 @@ if __name__ == "__main__":
     parser.add_argument("--repo", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--seeds", type=int, nargs="+", default=SEEDS)
-    parser.add_argument("--model", choices=tuple(MODELS), default="qwen3:4b")
+    parser.add_argument("--model", choices=tuple(MODELS), default="llama3.2:1b")
+    parser.add_argument("--context-profile", choices=("legacy", "compact"), default="legacy")
+    parser.add_argument("--action-protocol", action="store_true")
+    parser.add_argument("--max-context-tokens", type=int, default=600)
     args = parser.parse_args()
     if args.worker:
         worker(args.model)
     else:
-        run(args.repo.resolve(), args.out.resolve(), args.seeds, args.model)
+        run(args.repo.resolve(), args.out.resolve(), args.seeds, args.model,
+            args.context_profile, args.action_protocol, args.max_context_tokens)

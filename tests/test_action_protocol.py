@@ -187,3 +187,41 @@ def test_runtime_option_executes_an_action_through_the_capability_gateway(tmp_pa
     results = response.metadata["capability_results"]
     assert results and results[0]["success"] is True
     assert results[0]["action"] == "file_tools.write_file"
+
+
+def test_parse_accepts_a_single_tool_object_without_merging_argument_sources():
+    parsed = parse_action(
+        '## write_file\n```json\n{"name": "write_file", "parameters": {"path": "out.csv", "content": "x"}}\n```',
+        [READ, WRITE],
+    )
+    assert parsed.action is not None
+    assert parsed.action.name == "file_tools__write_file"
+    assert parsed.action.arguments == {"path": "out.csv", "content": "x"}
+
+    # Two competing representations are rejected, never merged.
+    competing = parse_action(
+        '{"name": "write_file", "parameters": {"path": "out.csv", "content": "x"}, "content": "y"}',
+        [READ, WRITE],
+    )
+    assert competing.action is None and competing.attempted
+
+    # The name must be offered; a foreign tool is not executed.
+    foreign = parse_action(
+        '{"name": "delete_everything", "parameters": {"path": "out.csv"}}', [READ, WRITE]
+    )
+    assert foreign.action is None and "unknown action" in foreign.error
+
+
+def test_parse_recovers_strict_relaxed_object_and_bare_single_string():
+    relaxed = parse_action('ACTION: write_file {path: "out.csv", content: "a,b"}', [READ, WRITE])
+    assert relaxed.action is not None
+    assert relaxed.action.arguments == {"path": "out.csv", "content": "a,b"}
+
+    bare = parse_action("ACTION: read_file draft.csv", [READ, WRITE])
+    assert bare.action is not None and bare.action.arguments == {"path": "draft.csv"}
+
+    # Nested or multi-required shapes are never resolved by guessing.
+    nested = parse_action('ACTION: write_file {path: "a", content: {x: 1}}', [READ, WRITE])
+    assert nested.action is None
+    missing = parse_action("ACTION: write_file out.csv", [READ, WRITE])
+    assert missing.action is None and "arguments" in missing.error

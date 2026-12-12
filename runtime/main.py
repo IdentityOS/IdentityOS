@@ -229,6 +229,33 @@ async def enforce_api_access(request: Request, call_next):
             content={"error": "unauthorized", "message": "A valid API key is required."},
         )
 
+    # Authenticated principal -> user/identity binding. Disabled unless a
+    # binding file exists so local development keeps its documented legacy
+    # behaviour. When enabled, the asserted user_id must match the credential.
+    try:
+        from core.principal_auth import PrincipalBindingStore, peek_user_id
+
+        bindings = PrincipalBindingStore()
+        if bindings.enabled:
+            body_bytes = await request.body()
+            allowed, _reason = bindings.resolve(
+                supplied,
+                user_id=peek_user_id(body_bytes),
+                identity_id="",
+            )
+            if not allowed:
+                # Unknown, revoked, and mismatched subjects are intentionally
+                # indistinguishable to avoid leaking principal existence.
+                return JSONResponse(
+                    status_code=403,
+                    content={"error": "forbidden", "message": "The credential is not authorized for this request."},
+                )
+    except RuntimeError:
+        return JSONResponse(
+            status_code=403,
+            content={"error": "forbidden", "message": "The credential is not authorized for this request."},
+        )
+
     try:
         limit = int(os.environ.get("IDENTITY_RATE_LIMIT_PER_MINUTE", "120"))
     except ValueError:
