@@ -47,11 +47,64 @@ class PortabilityError(ValueError):
     """An export or import failed validation without changing destination state."""
 
 
+def _source_refs(value: Any) -> list[str]:
+    """Collect declared source references without inventing or normalising them."""
+    found: list[str] = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in {"source_ids", "evidence_ids"}:
+                if isinstance(item, dict):
+                    for nested in item.values():
+                        if isinstance(nested, list):
+                            found.extend(str(x) for x in nested if isinstance(x, str))
+                elif isinstance(item, list):
+                    found.extend(str(x) for x in item if isinstance(x, str))
+            else:
+                found.extend(_source_refs(item))
+    elif isinstance(value, list):
+        for item in value:
+            found.extend(_source_refs(item))
+    return found
+
+
+def audit_evidence_graph(namespaces: Mapping[str, Any], memories: Any) -> dict[str, Any]:
+    """Return resolvable and unresolved references in the exported scope.
+
+    A reference is resolvable only when the referenced record is itself inside
+    this identity's export. Nothing foreign is followed: an ID that points
+    outside the payload is quarantined, never fetched from another identity.
+    """
+    available: set[str] = set()
+    for memory in memories or []:
+        if isinstance(memory, Mapping) and memory.get("id"):
+            available.add(str(memory["id"]))
+    for namespace, data in namespaces.items():
+        if namespace == "fact_store" and isinstance(data, Mapping):
+            for fact in data.get("facts", []) or []:
+                if isinstance(fact, Mapping) and (fact.get("fact_id") or fact.get("id")):
+                    available.add(str(fact.get("fact_id") or fact.get("id")))
+        if namespace == "timeline" and isinstance(data, Mapping):
+            for event in data.get("events", []) or []:
+                if isinstance(event, Mapping) and event.get("id"):
+                    available.add(str(event["id"]))
+    referenced = sorted({ref for ref in _source_refs(dict(namespaces)) + _source_refs(list(memories or []))})
+    unresolved = [ref for ref in referenced if ref not in available]
+    return {
+        "status": "complete" if not unresolved else "quarantined",
+        "referenced": len(referenced),
+        "resolved": len(referenced) - len(unresolved),
+        "unresolved_source_ids": unresolved,
+        "policy": ("references preserved verbatim; unresolved records are not followed "
+                   "across identity scope"),
+    }
+
+
 def export_identity(
     identity_id: str,
     destination: str | Path,
     *,
     paths: IdentityOSPaths | None = None,
+    allow_quarantine: bool = False,
 ) -> dict[str, Any]:
     selected = paths or get_paths()
     backend = JSONFileBackend(str(selected.identity_store))
@@ -62,7 +115,8 @@ def export_identity(
     namespaces: dict[str, Any] = {}
     excluded: list[str] = []
     for namespace in backend.list_namespaces(identity_id):
-        if namespace in _PORTABLE_NAMESPACES or namespace.startswith(_PORTABLE_PREFIXES):
+        if (namespace in _PORTABLE_NAMESPACES or namespace.startswith(_PORTABLE_PREFIXES)
+                ) and not namespace.startswith("debug."):
             data = backend.load(identity_id, namespace)
             if data is not None:
                 namespaces[namespace] = _sanitize(data, secret_store)
@@ -70,6 +124,11 @@ def export_identity(
             excluded.append(namespace)
 
     memories = _sanitize(backend.load_memories(identity_id), secret_store)
+    evidence_graph = audit_evidence_graph(namespaces, memories)
+    if evidence_graph["unresolved_source_ids"] and not allow_quarantine:
+        raise PortabilityError(
+            "portable archive would contain unresolvable evidence references; "
+            "rerun with allow_quarantine=True to preserve them explicitly")
     payload: dict[str, Any] = {
         "format": PORTABLE_FORMAT,
         "schema_version": PORTABLE_SCHEMA_VERSION,
@@ -77,6 +136,7 @@ def export_identity(
         "identity_id": identity_id,
         "namespaces": namespaces,
         "memories": memories,
+        "evidence_graph": evidence_graph,
         "exclusions": {
             "namespaces": excluded,
             "always": [
@@ -90,7 +150,23 @@ def export_identity(
     serialized = _canonical_json(payload, pretty=True)
     if len(serialized) > MAX_ARCHIVE_BYTES:
         raise PortabilityError("portable archive exceeds the 50 MiB safety limit")
-    destination_path = Path(destination).expanduser().resolve(strict=False)
+    destination_path = write_private_archive(destination, serialized)
+    return {
+        "identity_id": identity_id,
+        "path": str(destination_path),
+        "sha256": hashlib.sha256(serialized).hexdigest(),
+        "content_sha256": payload["sha256"],
+        "namespace_count": len(namespaces),
+        "memory_count": len(memories),
+        "evidence_graph": evidence_graph,
+        "excluded_namespaces": excluded,
+    }
+
+
+def write_private_archive(destination, serialized: bytes) -> Path:
+    destination_path = Path(destination).expanduser().absolute()
+    if destination_path.is_symlink():
+        raise PortabilityError("refusing to overwrite an archive symlink")
     destination_path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(
         prefix=f".{destination_path.name}.", dir=destination_path.parent,
@@ -103,19 +179,10 @@ def export_identity(
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp_path, destination_path)
-        destination_path.chmod(0o600)
     finally:
         if temp_path.exists():
             temp_path.unlink()
-    return {
-        "identity_id": identity_id,
-        "path": str(destination_path),
-        "sha256": hashlib.sha256(serialized).hexdigest(),
-        "content_sha256": payload["sha256"],
-        "namespace_count": len(namespaces),
-        "memory_count": len(memories),
-        "excluded_namespaces": excluded,
-    }
+    return destination_path
 
 
 def inspect_archive(source: str | Path) -> dict[str, Any]:
@@ -141,9 +208,13 @@ def import_identity(
     a recoverable backup until the staged directory has been committed.
     """
     selected = (paths or get_paths()).ensure()
-    payload = _read_archive(source)
+    return install_archive(_read_archive(source), JSONFileBackend(str(selected.identity_store)), replace=replace)
+
+
+def install_archive(payload, destination: JSONFileBackend, *, replace: bool = False) -> dict[str, Any]:
+    """Install a native payload or an SDK legacy payload normalized to its namespaces."""
     identity_id = payload["identity_id"]
-    destination = JSONFileBackend(str(selected.identity_store))
+    _validate_identity_state(payload)
     exists = identity_id in destination.list_identities()
     if exists and not replace:
         raise PortabilityError(
@@ -187,7 +258,7 @@ def import_identity(
 
         # Verify from the real destination in a new runtime before deleting the
         # replacement backup. A failed verification rolls back automatically.
-        verifier = IdentityRuntime(storage=JSONFileBackend(str(selected.identity_store)))
+        verifier = IdentityRuntime(storage=JSONFileBackend(str(destination.root)))
         try:
             verifier.load_persisted()
             spec = verifier.load(identity_id)
@@ -220,6 +291,69 @@ def import_identity(
         "replaced": exists,
         "verified_after_restart": True,
     }
+
+
+def _validate_identity_state(payload):
+    from core.goals import Goal
+    from core.identity_facts import FactStore
+    from core.intentions import Intention
+    from core.memory import MemoryFragment
+    from core.timeline import LifeEventType
+    from core.user_profile import UserProfile
+    from identity_graph.graph import GraphEdge
+    from runtime.orchestrator import IdentityRuntime
+
+    identity_id = payload["identity_id"]
+    namespaces = payload["namespaces"]
+
+    def records(items, label, key="id"):
+        if not isinstance(items, list):
+            raise PortabilityError(f"{label} records must be a list")
+        seen = set()
+        for item in items:
+            if not isinstance(item, dict) or not isinstance(item.get(key), str) or not item[key]:
+                raise PortabilityError(f"{label} record requires an ID")
+            if item[key] in seen:
+                raise PortabilityError(f"duplicate {label} record ID")
+            seen.add(item[key])
+            yield item
+
+    try:
+        for item in records(payload["memories"], "memory"):
+            if (item.get("identity_id") != identity_id or not isinstance(item.get("user_id", identity_id), str)
+                    or not isinstance(item.get("content"), str)):
+                raise PortabilityError("memory requires matching identity and a valid user scope and content")
+            MemoryFragment.from_dict(item)
+        for namespace, parser in (("goals", Goal), ("intentions", Intention)):
+            for item in records(namespaces.get(namespace, {}).get(namespace, []), namespace):
+                if item.get("metadata", {}).get("identity_id", identity_id) != identity_id:
+                    raise PortabilityError(f"foreign {namespace} record")
+                parser.from_dict(item)
+        for item in records(namespaces.get("relationships", {}).get("edges", []), "relationship"):
+            if item.get("source_id") != identity_id or not isinstance(item.get("target_id"), str):
+                raise PortabilityError("foreign or malformed relationship")
+            GraphEdge.from_dict(item)
+        for item in records(namespaces.get("timeline", {}).get("events", []), "timeline"):
+            if item.get("identity_id") != identity_id:
+                raise PortabilityError("foreign timeline event")
+            LifeEventType(item["event_type"])
+            datetime.fromisoformat(item["occurred_at"])
+        facts = namespaces.get("fact_store", {})
+        list(records(facts.get("facts", []), "fact", key="fact_id"))
+        FactStore.from_dict_full(facts)
+        for key, profile in namespaces.items():
+            if key == "_user_profile" or key.startswith("user_profile:"):
+                owner = profile.get("user_id", identity_id)
+                expected = "_user_profile" if key == "_user_profile" and owner == identity_id else (
+                    IdentityRuntime._user_profile_namespace(owner) if isinstance(owner, str) and owner else None
+                )
+                if expected != key:
+                    raise PortabilityError("user profile does not match its namespace")
+                UserProfile.from_dict(profile)
+    except PortabilityError:
+        raise
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise PortabilityError(f"invalid portable identity state: {exc}") from exc
 
 
 def _read_archive(source: str | Path) -> dict[str, Any]:

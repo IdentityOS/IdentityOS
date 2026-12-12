@@ -1,0 +1,27 @@
+Mission 02 push record
+======================
+
+Branch:  fix/reliability-usecase-gates-20261210
+PR:      #126 (https://github.com/IdentityOS/IdentityOS/pull/126)
+Evidence commit: b593d81f871d46c9e1f785f64ace5669aa8c1da3
+Base remote head before Mission 02 work: ff3efd9d8d149b95a8c59a2cb8d20f13b2eaeecc
+
+Commits added on top of Mission 01:
+
+  7087b68  feat(reliability): validated weak-model action protocol fallback
+  d131db0  feat(operations): integrate durable principal work
+  64fe99c  fix(operations): integration regressions (identity context, grounding, outreach)
+  175ab53  feat(reliability): indexed recall, verified effects, principal binding, evidence quarantine
+  2f18091  feat(reliability): bounded retrieval, ouroboros counterfactual, augmentation conditions
+  615cafc  docs(reliability): Mission 02 evidence package
+  314999b  test(bench): tool-harness arm executes through the registry
+  ce1b0b1  fix(bench): compact augmentation arms get an explicit byte guard
+  b593d81  docs(reliability): measured augmentation diagnostic and final status
+
+Local verification at b593d81:
+  1934 passed, 43 skipped, 0 failed
+  (tests/test_phone.py skipped locally: pytest-asyncio absent from the local venv,
+   present in CI; identical on the baseline)
+
+No force-push. No merge to main. No production deployment. No live email or
+credential was sent, rotated or printed. Regeneration remains paused.

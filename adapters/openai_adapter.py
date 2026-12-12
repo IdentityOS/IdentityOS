@@ -447,11 +447,20 @@ class OpenAIAdapter(BaseAdapter):
         identity: Any,
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
-        retries: int = 3,
+        retries: int = 2,
         **kwargs
     ) -> str:
         # Extract execute_tool from kwargs so it doesn't crash the OpenAI client API
         execute_tool = kwargs.pop("execute_tool", None)
+        # Opt-in compact text-action interface for models that cannot emit
+        # reliable native tool calls. Native calling remains the default.
+        requested_protocol = kwargs.pop("action_protocol", None)
+        if requested_protocol is None:
+            requested_protocol = bool(getattr(self, "action_protocol", False))
+        action_defs = None
+        if requested_protocol and execute_tool and kwargs.get("tools"):
+            action_defs = kwargs.pop("tools")
+            kwargs.pop("tool_choice", None)
         schema = kwargs.pop("_response_schema", None)
         budget = kwargs.pop("_generation_budget", None)
         deadline = _time.monotonic() + max(0.1, float(budget)) if budget is not None else None
@@ -465,8 +474,12 @@ class OpenAIAdapter(BaseAdapter):
                 kwargs["response_format"] = {"type": "json_object"}
         
         client = self._get_client()
+        system_content = context
+        if action_defs:
+            from core.action_protocol import render_action_protocol
+            system_content = f"{context}\n\n{render_action_protocol(action_defs)}"
         messages = [
-            {"role": "system", "content": context},
+            {"role": "system", "content": system_content},
             {"role": "user", "content": user_input},
         ]
         model = self.model or "gpt-4o"
@@ -534,8 +547,11 @@ class OpenAIAdapter(BaseAdapter):
                     msg_lower = msg.lower()
                     if "rate limit" in msg_lower or "429" in msg:
                         if attempt < retries:
-                            wait = 2 ** attempt * 5
-                            logger.warning("Rate limited, retrying in %ds...", wait)
+                            # One short retry keeps single-provider use viable;
+                            # long exponential sleeps made interactive failover
+                            # wait 30s before trying a healthy provider.
+                            wait = min(2.0, float(attempt))
+                            logger.warning("Rate limited, retrying in %.1fs...", wait)
                             _time.sleep(wait)
                         continue
                     # Providers reject oversized requests (413 / token-budget
@@ -688,9 +704,11 @@ class OpenAIAdapter(BaseAdapter):
                     try:
                         func_args = json.loads(tool_call.function.arguments)
                     except (json.JSONDecodeError, TypeError):
-                        func_args = {}
-
-                    tool_result = execute_tool(func_name, func_args)
+                        func_args = None
+                    if not isinstance(func_args, dict):
+                        tool_result = json.dumps({"error": "Tool arguments must be a valid JSON object"})
+                    else:
+                        tool_result = execute_tool(func_name, func_args)
                     tool_evidence.append((func_name, str(tool_result)))
 
                     messages.append({
@@ -702,6 +720,43 @@ class OpenAIAdapter(BaseAdapter):
                 continue
 
             content = message.content or ""
+            if action_defs and execute_tool:
+                from core.action_protocol import is_done, parse_action
+                parsed = parse_action(content, action_defs)
+                if parsed.action is not None:
+                    if tool_rounds >= self.max_tool_rounds:
+                        logger.warning(
+                            "Action requested after the tool budget was exhausted; "
+                            "returning explicit runtime evidence."
+                        )
+                        return _runtime_evidence_fallback(tool_evidence)
+                    result = execute_tool(parsed.action.name, parsed.action.arguments)
+                    tool_evidence.append((parsed.action.name, str(result)))
+                    messages.append({"role": "assistant", "content": content})
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            f"TOOL RESULT:\n{result}\n"
+                            "If the task is complete reply DONE; otherwise issue the next ACTION."
+                        ),
+                    })
+                    tool_rounds += 1
+                    continue
+                if parsed.attempted and tool_rounds < self.max_tool_rounds:
+                    messages.append({"role": "assistant", "content": content})
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            "Your ACTION could not be executed: "
+                            f"{parsed.error or 'invalid action'}. "
+                            "Reply with exactly one ACTION line using the listed fields, or DONE."
+                        ),
+                    })
+                    tool_rounds += 1
+                    continue
+                if is_done(content):
+                    return content
+                return content
             return content
 
         raise RuntimeError(

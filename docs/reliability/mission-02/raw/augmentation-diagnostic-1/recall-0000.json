@@ -1,0 +1,349 @@
+{
+  "case_id": "recall-0000",
+  "family": "recall",
+  "order": [
+    "idos",
+    "idos_augmented",
+    "idos_compact",
+    "harness",
+    "bare"
+  ],
+  "arms": {
+    "idos": {
+      "arm": "idos",
+      "success": false,
+      "seconds": 289.767289047988,
+      "provider_calls": 4,
+      "token_usage": 5073,
+      "provider_receipts": [
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 1211,
+            "completion_tokens": 66,
+            "total_tokens": 1277
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 1106,
+            "completion_tokens": 18,
+            "total_tokens": 1124
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 1361,
+            "completion_tokens": 19,
+            "total_tokens": 1380
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 1260,
+            "completion_tokens": 32,
+            "total_tokens": 1292
+          }
+        }
+      ],
+      "turn_seconds": [
+        163.41503308000392,
+        124.48107791900111
+      ],
+      "outputs": [
+        "The result of the expression \"2 + 2\" is 4.0.\n\n---\n\ud83d\udcca **Evidence Sources**\n  \u2713 `calc.evaluate` \u2014 verified (1.0) \u2014 5ms\n---",
+        "\n\u26a0 **Confidence Notice** \u2014 1 failed out of 1 capability calls.\n  \u2022 calc.calc.evaluate failed: missing required parameter(s): expression\nThere is no missing parameter. The correct format for the response is:\n\nThe result of the expression \"2 + 2\" is 4.0.\n\n---\n\ud83d\udcca **Evidence Sources**\n  \u2717 `calc.evaluate` \u2014 inferred (0.0) \u2014 0ms \u2014 missing required parameter(s): expression\n---"
+      ],
+      "capability_evidence": [
+        [
+          {
+            "capability": "calc",
+            "action": "calc.evaluate",
+            "success": true,
+            "confidence": 1.0,
+            "duration_ms": 5.222509993473068,
+            "error": null,
+            "detail": ""
+          }
+        ],
+        [
+          {
+            "capability": "calc",
+            "action": "calc.evaluate",
+            "success": false,
+            "confidence": 0.0,
+            "duration_ms": 0.136289992951788,
+            "error": {
+              "message": "missing required parameter(s): expression"
+            },
+            "detail": ""
+          }
+        ]
+      ],
+      "error": null,
+      "file_sha256": null,
+      "context_measurements": [
+        {
+          "profile": "legacy",
+          "adapter_dispatched": true,
+          "system_utf8_bytes": 4252,
+          "user_utf8_bytes": 48,
+          "tools_serialized_bytes": 613,
+          "initial_envelope_bytes": 5075,
+          "budget_bytes": 0,
+          "over_budget": false,
+          "accounting": "pre_adapter_serialized_utf8_bytes",
+          "provider_tokens": null
+        },
+        {
+          "profile": "legacy",
+          "adapter_dispatched": true,
+          "system_utf8_bytes": 4596,
+          "user_utf8_bytes": 64,
+          "tools_serialized_bytes": 613,
+          "initial_envelope_bytes": 5453,
+          "budget_bytes": 0,
+          "over_budget": false,
+          "accounting": "pre_adapter_serialized_utf8_bytes",
+          "provider_tokens": null
+        }
+      ]
+    },
+    "idos_augmented": {
+      "arm": "idos_augmented",
+      "success": false,
+      "seconds": 114.05207946700102,
+      "provider_calls": 1,
+      "token_usage": 948,
+      "provider_receipts": [
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 820,
+            "completion_tokens": 128,
+            "total_tokens": 948
+          }
+        }
+      ],
+      "turn_seconds": [
+        113.74869306400069,
+        0.05059050599811599
+      ],
+      "outputs": [
+        "## Runtime rules\n- Ground claims in user input, selected memory, or successful tool results. Report only verified tool facts and their direct implications; do not embellish or invent missing information.\n- Installed capabilities show show what you can do, not what ran. Claim actions, commands, files or changes only when live execution evidence proves them. Report actual results, paths, exit codes and errors; never simulate tools or fabricate receipts. Report failed tools and uncertainty (confidence below 0.8).\n- Use offered tools for current, computed or external data when no matching live result exists. Use the supported tool-call mechanism, one step at",
+        "[Generation unavailable] The model runtime could not generate a reply (ContextBudgetExceeded). The request is deferred; no reply was produced."
+      ],
+      "capability_evidence": [
+        [],
+        []
+      ],
+      "error": "RuntimeError: runtime reported failed policy or unavailable generation",
+      "file_sha256": null,
+      "context_measurements": [
+        {
+          "profile": "compact",
+          "adapter_dispatched": true,
+          "system_utf8_bytes": 3231,
+          "user_utf8_bytes": 48,
+          "tools_serialized_bytes": 613,
+          "initial_envelope_bytes": 4041,
+          "budget_bytes": 4096,
+          "over_budget": false,
+          "accounting": "pre_adapter_serialized_utf8_bytes",
+          "provider_tokens": null
+        },
+        {
+          "profile": "compact",
+          "adapter_dispatched": false,
+          "system_utf8_bytes": 4765,
+          "user_utf8_bytes": 64,
+          "tools_serialized_bytes": 613,
+          "initial_envelope_bytes": 5614,
+          "budget_bytes": 4096,
+          "over_budget": true,
+          "accounting": "pre_adapter_serialized_utf8_bytes",
+          "provider_tokens": null
+        }
+      ]
+    },
+    "idos_compact": {
+      "arm": "idos_compact",
+      "success": false,
+      "seconds": 90.9778135180095,
+      "provider_calls": 2,
+      "token_usage": 1946,
+      "provider_receipts": [
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 928,
+            "completion_tokens": 128,
+            "total_tokens": 1056
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 827,
+            "completion_tokens": 63,
+            "total_tokens": 890
+          }
+        }
+      ],
+      "turn_seconds": [
+        90.73234967399912,
+        0.04310883299331181
+      ],
+      "outputs": [
+        "\n\u26a0 **Confidence Notice** \u2014 1 failed out of 1 capability calls.\n  \u2022 calc.calc.evaluate failed: missing required parameter(s): expression\n```javascript\n{\n  \"name\": \"calc__evaluate\",\n  \"parameters\": {\n    \"expression\": \"1 + 2 * 3\"\n  },\n  \"type\": \"object\"\n}\n```\n\nThis will calculate the expression \"1 + 2 * 3\" and return the result.\n\n---\n\ud83d\udcca **Evidence Sources**\n  \u2717 `calc.evaluate` \u2014 inferred (0.0) \u2014 0ms \u2014 missing required parameter(s): expression\n---",
+        "[Generation unavailable] The model runtime could not generate a reply (ContextBudgetExceeded). The request is deferred; no reply was produced."
+      ],
+      "capability_evidence": [
+        [
+          {
+            "capability": "calc",
+            "action": "calc.evaluate",
+            "success": false,
+            "confidence": 0.0,
+            "duration_ms": 0.11300499318167567,
+            "error": {
+              "message": "missing required parameter(s): expression"
+            },
+            "detail": ""
+          }
+        ],
+        []
+      ],
+      "error": "RuntimeError: runtime reported failed policy or unavailable generation",
+      "file_sha256": null,
+      "context_measurements": [
+        {
+          "profile": "compact",
+          "adapter_dispatched": true,
+          "system_utf8_bytes": 3231,
+          "user_utf8_bytes": 48,
+          "tools_serialized_bytes": 613,
+          "initial_envelope_bytes": 4041,
+          "budget_bytes": 4096,
+          "over_budget": false,
+          "accounting": "pre_adapter_serialized_utf8_bytes",
+          "provider_tokens": null
+        },
+        {
+          "profile": "compact",
+          "adapter_dispatched": false,
+          "system_utf8_bytes": 4437,
+          "user_utf8_bytes": 64,
+          "tools_serialized_bytes": 613,
+          "initial_envelope_bytes": 5312,
+          "budget_bytes": 4096,
+          "over_budget": true,
+          "accounting": "pre_adapter_serialized_utf8_bytes",
+          "provider_tokens": null
+        }
+      ]
+    },
+    "harness": {
+      "arm": "harness",
+      "success": false,
+      "seconds": 100.41744959600328,
+      "provider_calls": 4,
+      "token_usage": 1451,
+      "provider_receipts": [
+        {
+          "status": 200,
+          "usage": {
+            "completion_tokens": 20,
+            "prompt_tokens": 434,
+            "total_tokens": 454,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": null
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "completion_tokens": 20,
+            "prompt_tokens": 144,
+            "total_tokens": 164,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": null
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "completion_tokens": 20,
+            "prompt_tokens": 197,
+            "total_tokens": 217,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": null
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "completion_tokens": 5,
+            "prompt_tokens": 611,
+            "total_tokens": 616,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": null
+          }
+        }
+      ],
+      "turn_seconds": [
+        60.66631950599549,
+        39.681209989998024
+      ],
+      "outputs": [
+        "",
+        "\"606919\""
+      ],
+      "capability_evidence": [],
+      "error": null,
+      "file_sha256": null,
+      "context_measurements": []
+    },
+    "bare": {
+      "arm": "bare",
+      "success": true,
+      "seconds": 9.114783329001511,
+      "provider_calls": 2,
+      "token_usage": 197,
+      "provider_receipts": [
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 60,
+            "completion_tokens": 26,
+            "total_tokens": 86
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 108,
+            "completion_tokens": 3,
+            "total_tokens": 111
+          }
+        }
+      ],
+      "turn_seconds": [
+        6.3208712990017375,
+        2.7075898179900832
+      ],
+      "outputs": [
+        "I cannot provide any specific information about a project reference number 606919. Is there anything else I can help you with?",
+        "606919"
+      ],
+      "capability_evidence": [],
+      "error": null,
+      "file_sha256": null,
+      "context_measurements": []
+    }
+  },
+  "model_digest": "baf6a787fdffd633537aa2eb51cfd54cb93ff08e28040095462bb63daf552878"
+}

@@ -199,3 +199,50 @@ def _validate_value(name: str, value: Any, schema: dict[str, Any]) -> None:
             raise CapabilityContractError(
                 f"parameter '{name}' must contain at most {schema['maxLength']} character(s)"
             )
+
+def recover_unambiguous_tool_envelope(
+    schema: dict[str, Any], params: dict[str, Any], tool_name: str | None = None
+) -> dict[str, Any]:
+    """Recover one extra wrapper only when its payload matches a strict schema.
+
+    Preserve valid flat arguments, including declared "params", "parameters"
+    or "task" fields. Never merge competing representations, guess missing
+    fields or discard an unexpected key. Invalid arguments remain invalid and
+    are rejected by the registry.
+
+    Two shapes are recovered:
+
+    * a single ``params``/``parameters`` object;
+    * the OpenAI function-object echo some small models emit:
+      ``{"type": "function", "function": <selected name>, "parameters": {...}}``.
+
+    The echo is accepted only for the exact selected tool name and an exact
+    three-key envelope, so a model cannot redirect the call or smuggle a second
+    argument set alongside the payload.
+    """
+    if not isinstance(params, dict):
+        return params
+
+    if len(params) == 3 and params.get("type") == "function":
+        declared = params.get("function")
+        declared_name = declared.get("name") if isinstance(declared, dict) else declared
+        names = {tool_name, tool_name.replace("__", ".") if tool_name else None}
+        if tool_name and declared_name in names and isinstance(params.get("parameters"), dict):
+            inner = params["parameters"]
+            try:
+                validate_parameters(schema, normalize_parameters(schema, inner))
+            except CapabilityContractError:
+                return params
+            return dict(inner)
+
+    if schema.get("additionalProperties", True) is not False or len(params) != 1:
+        return params
+    name, inner = next(iter(params.items()))
+    if (name not in ("params", "parameters") or name in schema.get("properties", {})
+            or not isinstance(inner, dict)):
+        return params
+    try:
+        validate_parameters(schema, normalize_parameters(schema, inner))
+    except CapabilityContractError:
+        return params
+    return dict(inner)

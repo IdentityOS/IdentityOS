@@ -25,6 +25,7 @@ from .models import (
     FollowUpStatus,
     MailboxCursor,
     Message,
+    MessageDirection,
     Need,
     NeedStatus,
     NotificationEntry,
@@ -45,6 +46,22 @@ def _norm(value: str) -> str:
     return re.sub(r"\s+", " ", (value or "").strip().lower())
 
 
+# Message mutations are whole-document writes. Two operator phases (or the
+# control server and the operator) can otherwise save stale copies and erase a
+# freshly persisted reply. Serialize locally and merge from durable state
+# before every write. This fixes sequential stale-cache writes; it is not a
+# cross-process transaction and simultaneous load/save windows can still race.
+_MESSAGES_LOCK = threading.RLock()
+
+_PROVENANCE_LOCK = threading.RLock()
+# One segment is small enough to rewrite in well under a second, while the
+# index stays tiny: 500 entries per segment means ~150 index records for a
+# 75k-entry ledger instead of a 175 MB document rewritten on every event.
+_PROVENANCE_SEGMENT_LIMIT = 500
+# Small ledgers are cheap to keep in memory; large legacy ledgers are not.
+_PROVENANCE_LEGACY_CACHE_LIMIT = 5_000
+
+
 class OperationsStore:
     """Loads and persists all operator state for a single identity."""
 
@@ -55,6 +72,8 @@ class OperationsStore:
     RELATIONSHIPS = "operations.relationships"
     MESSAGES = "operations.messages"
     PROVENANCE = "operations.provenance"
+    PROVENANCE_INDEX = "operations.provenance.index"
+    PROVENANCE_SEGMENT_PREFIX = "operations.provenance.segment."
     FOLLOW_UPS = "operations.followups"
     CONTROLS = "operations.controls"
     BUDGET = "operations.budget"
@@ -71,7 +90,14 @@ class OperationsStore:
         self._evaluations: dict[str, Evaluation] = self._load_evaluations()
         self._relationships: dict[str, Relationship] = self._load_relationships()
         self._messages: list[Message] = self._load_messages()
-        self._provenance: list[ProvenanceEntry] = self._load_provenance()
+        # Provenance is an append-only audit ledger that can hold hundreds of
+        # thousands of entries. Rewriting one monolithic JSON blob per entry
+        # made a single append cost seconds and hundreds of MB of memory. The
+        # ledger is therefore split into bounded segments with a small index;
+        # consumers that need history still see the complete ordered sequence.
+        self._provenance_index_cache: Optional[dict[str, Any]] = None
+        self._provenance_active_cache: Optional[tuple[str, list[ProvenanceEntry]]] = None
+        self._provenance_legacy_cache: Optional[list[ProvenanceEntry]] = None
         self._follow_ups: list[FollowUp] = self._load_follow_ups()
         self._controls: ControlState = self._load_controls()
         self._budget: BudgetState = self._load_budget()
@@ -110,8 +136,110 @@ class OperationsStore:
         return [Message.from_dict(m) for m in raw.get("items", [])]
 
     def _load_provenance(self) -> list[ProvenanceEntry]:
+        """Load the immutable pre-segmentation ledger.
+
+        New entries never rewrite this namespace. It remains readable so an
+        existing identity keeps every historical event after the upgrade.
+        """
         raw = self._load(self.PROVENANCE) or {}
-        return [ProvenanceEntry.from_dict(p) for p in raw.get("items", [])]
+        items = raw.get("items", []) if isinstance(raw, dict) else []
+        entries: list[ProvenanceEntry] = []
+        for item in items:
+            try:
+                entries.append(ProvenanceEntry.from_dict(item))
+            except (ValueError, TypeError, AttributeError):
+                continue
+        return entries
+
+    def _legacy_entries(self) -> list[ProvenanceEntry]:
+        if self._provenance_legacy_cache is not None:
+            return list(self._provenance_legacy_cache)
+        entries = self._load_provenance()
+        self._set_legacy_count(len(entries))
+        if len(entries) <= _PROVENANCE_LEGACY_CACHE_LIMIT:
+            self._provenance_legacy_cache = list(entries)
+        return entries
+
+    def _provenance_entries(self) -> list[ProvenanceEntry]:
+        """Return the complete ledger in chronological order.
+
+        This is deliberately the expensive path; hot append and recent-read
+        paths use the segmented helpers below.
+        """
+        return self.list_provenance()
+
+    def _provenance_index(self) -> dict[str, Any]:
+        if self._provenance_index_cache is not None:
+            return self._provenance_index_cache
+        raw = self._load(self.PROVENANCE_INDEX)
+        if isinstance(raw, dict) and isinstance(raw.get("segments"), list):
+            index = dict(raw)
+            index["segments"] = [
+                dict(meta) for meta in index.get("segments", [])
+                if isinstance(meta, dict) and isinstance(meta.get("name"), str)
+            ]
+            index.setdefault("version", 1)
+            index.setdefault("next_seq", len(index["segments"]))
+            index.setdefault("active", None)
+        else:
+            # Do not deserialize the legacy ledger merely to write the index.
+            # Appends are the hot path; the count is filled on first full read.
+            index = {
+                "version": 1,
+                "legacy_count": None,
+                "segments": [],
+                "next_seq": 0,
+                "active": None,
+            }
+            self._save(self.PROVENANCE_INDEX, index)
+        self._provenance_index_cache = index
+        return index
+
+    def _save_provenance_index(self) -> None:
+        self._save(self.PROVENANCE_INDEX, self._provenance_index())
+
+    def _set_legacy_count(self, count: int) -> None:
+        index = self._provenance_index()
+        if index.get("legacy_count") != count:
+            index["legacy_count"] = count
+            self._save_provenance_index()
+
+    def _legacy_count(self) -> int:
+        index = self._provenance_index()
+        count = index.get("legacy_count")
+        if isinstance(count, int):
+            return count
+        return len(self._legacy_entries())
+
+    def _segment_entries(self, name: str) -> list[ProvenanceEntry]:
+        raw = self._load(name) or {}
+        items = raw.get("items", []) if isinstance(raw, dict) else []
+        entries: list[ProvenanceEntry] = []
+        for item in items:
+            try:
+                entries.append(ProvenanceEntry.from_dict(item))
+            except (ValueError, TypeError, AttributeError):
+                continue
+        return entries
+
+    def _write_segment(self, name: str, entries: list[ProvenanceEntry]) -> None:
+        self._save(name, {"items": [entry.to_dict() for entry in entries]})
+
+    @staticmethod
+    def _segment_meta(index: dict[str, Any], name: str) -> Optional[dict[str, Any]]:
+        return next(
+            (meta for meta in index.get("segments", [])
+             if isinstance(meta, dict) and meta.get("name") == name),
+            None,
+        )
+
+    def _new_provenance_segment(self, index: dict[str, Any]) -> str:
+        seq = int(index.get("next_seq", 0))
+        index["next_seq"] = seq + 1
+        name = f"{self.PROVENANCE_SEGMENT_PREFIX}{seq:08d}"
+        index.setdefault("segments", []).append({"name": name, "count": 0})
+        index["active"] = name
+        return name
 
     def _load_follow_ups(self) -> list[FollowUp]:
         raw = self._load(self.FOLLOW_UPS) or {}
@@ -171,9 +299,6 @@ class OperationsStore:
 
     def _save_messages(self) -> None:
         self._save(self.MESSAGES, {"items": [m.to_dict() for m in self._messages]})
-
-    def _save_provenance(self) -> None:
-        self._save(self.PROVENANCE, {"items": [p.to_dict() for p in self._provenance]})
 
     def _save_follow_ups(self) -> None:
         self._save(self.FOLLOW_UPS, {"items": [f.to_dict() for f in self._follow_ups]})
@@ -344,16 +469,36 @@ class OperationsStore:
         return next((m for m in self._messages if m.external_id == external_id), None)
 
     def append_message(self, message: Message) -> Message:
-        self._messages.append(message)
-        self._save_messages()
+        with _MESSAGES_LOCK:
+            # Merge with durable state first: another phase or process may have
+            # appended a message since this store last loaded the ledger.
+            self._messages = self._load_messages()
+            for existing in self._messages:
+                if existing.id == message.id:
+                    return existing
+                if (
+                    message.channel == "aster-control"
+                    and message.direction is MessageDirection.OUTBOUND
+                    and message.in_reply_to
+                    and existing.channel == message.channel
+                    and existing.in_reply_to == message.in_reply_to
+                    and existing.direction is MessageDirection.OUTBOUND
+                ):
+                    # Return the durable response, never an unpersisted ID.
+                    # Email follow-ups may legitimately share a parent.
+                    return existing
+            self._messages.append(message)
+            self._save_messages()
         return message
 
     def update_message(self, message: Message) -> None:
-        for idx, existing in enumerate(self._messages):
-            if existing.id == message.id:
-                self._messages[idx] = message
-                break
-        self._save_messages()
+        with _MESSAGES_LOCK:
+            self._messages = self._load_messages()
+            for idx, existing in enumerate(self._messages):
+                if existing.id == message.id:
+                    self._messages[idx] = message
+                    break
+            self._save_messages()
 
     def refresh_messages(self) -> None:
         """Reload messages from the backend, discarding the cached collection.
@@ -396,15 +541,124 @@ class OperationsStore:
     # ── provenance ────────────────────────────────────────────────────
 
     def append_provenance(self, entry: ProvenanceEntry) -> ProvenanceEntry:
-        self._provenance.append(entry)
-        self._save_provenance()
-        return entry
+        return self.append_provenance_bulk([entry])[0]
+
+    def append_provenance_bulk(self, entries: Iterable[ProvenanceEntry]) -> list[ProvenanceEntry]:
+        """Append ledger entries without rewriting the whole audit history.
+
+        The pre-segmentation ledger is one document that reached ~175 MB, so a
+        single event cost seconds and ~1 GB RSS to serialise. Appends now touch
+        one bounded segment plus a small index. The legacy document is never
+        rewritten, so historical evidence is preserved verbatim.
+        """
+        items = list(entries)
+        if not items:
+            return []
+        with _PROVENANCE_LOCK:
+            index = self._provenance_index()
+            active = index.get("active")
+            if active and self._provenance_active_cache is not None \
+                    and self._provenance_active_cache[0] == active:
+                active_items = list(self._provenance_active_cache[1])
+            elif active:
+                active_items = self._segment_entries(str(active))
+            else:
+                active_items = []
+            if not active:
+                active = self._new_provenance_segment(index)
+            elif len(active_items) >= _PROVENANCE_SEGMENT_LIMIT:
+                active = self._new_provenance_segment(index)
+                active_items = []
+            active_items.extend(items)
+            while len(active_items) > _PROVENANCE_SEGMENT_LIMIT:
+                chunk = active_items[:_PROVENANCE_SEGMENT_LIMIT]
+                remainder = active_items[_PROVENANCE_SEGMENT_LIMIT:]
+                self._write_segment(str(active), chunk)
+                meta = self._segment_meta(index, str(active))
+                if meta is not None:
+                    meta["count"] = len(chunk)
+                active = self._new_provenance_segment(index)
+                active_items = remainder
+            self._write_segment(str(active), active_items)
+            meta = self._segment_meta(index, str(active))
+            if meta is not None:
+                meta["count"] = len(active_items)
+            self._save_provenance_index()
+            self._provenance_active_cache = (str(active), active_items)
+        return items
 
     def list_provenance(self, *, limit: Optional[int] = None) -> list[ProvenanceEntry]:
-        items = list(self._provenance)
-        if limit is not None:
-            items = items[-limit:]
-        return items
+        with _PROVENANCE_LOCK:
+            index = self._provenance_index()
+            if limit is None:
+                items = self._legacy_entries()
+                for meta in index.get("segments", []):
+                    items.extend(self._segment_entries(str(meta["name"])))
+                return items
+            if limit <= 0:
+                return []
+            collected: list[ProvenanceEntry] = []
+            for meta in reversed(index.get("segments", [])):
+                collected = self._segment_entries(str(meta["name"])) + collected
+                if len(collected) >= limit:
+                    break
+            if len(collected) < limit:
+                collected = self._legacy_entries() + collected
+            return collected[-limit:]
+
+    def provenance_count(self) -> int:
+        """Return the number of ledger entries without loading them all."""
+        with _PROVENANCE_LOCK:
+            index = self._provenance_index()
+            return self._legacy_count() + sum(
+                int(meta.get("count") or 0) for meta in index.get("segments", [])
+            )
+
+    def list_provenance_since(self, start: int) -> list[ProvenanceEntry]:
+        """Return entries at or after a global index (hot cycle path)."""
+        with _PROVENANCE_LOCK:
+            index = self._provenance_index()
+            start = max(0, int(start or 0))
+            legacy_count = self._legacy_count()
+            items: list[ProvenanceEntry] = []
+            if start < legacy_count:
+                items.extend(self._legacy_entries()[start:])
+            offset = legacy_count
+            for meta in index.get("segments", []):
+                count = int(meta.get("count") or 0)
+                if offset + count <= start:
+                    offset += count
+                    continue
+                entries = self._segment_entries(str(meta["name"]))
+                local_start = max(0, start - offset)
+                items.extend(entries[local_start:])
+                offset += count
+            return items
+
+    def find_provenance(self, *, action: str, limit: int = 10) -> list[ProvenanceEntry]:
+        """Return the latest entries for one action, newest scan first."""
+        if limit <= 0 or not action:
+            return []
+        with _PROVENANCE_LOCK:
+            index = self._provenance_index()
+            collected: list[ProvenanceEntry] = []
+            for meta in reversed(index.get("segments", [])):
+                for entry in reversed(self._segment_entries(str(meta["name"]))):
+                    if entry.action == action:
+                        collected.append(entry)
+                        if len(collected) >= limit:
+                            break
+                if len(collected) >= limit:
+                    break
+            if len(collected) < limit:
+                legacy = self._legacy_entries()
+                for entry in reversed(legacy):
+                    if entry.action == action:
+                        collected.append(entry)
+                        if len(collected) >= limit:
+                            break
+            collected.reverse()
+            return collected
 
     # ── notifications ───────────────────────────────────────────────
 

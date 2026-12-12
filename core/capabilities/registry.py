@@ -72,35 +72,47 @@ class CapabilityRegistry:
                     cls = self._resolve_class(identity_id, cap_id)
                     inst = cls(config=config)
                     inst.install(identity_id, self._storage)
-                    for permission in inst.default_grants:
-                        self.grant(identity_id, cap_id, permission)
+                    # Loading an installed capability is not a new grant.
+                    # The persisted permission ledger (including revocations)
+                    # is authoritative across process restarts.
                     instances[cap_id] = inst
                 except ValueError:
                     pass  # skip capabilities whose class isn't loaded
             self._loaded[identity_id] = instances
         return self._loaded[identity_id]
 
-    def _save(self, identity_id: str) -> None:
+    def _save(self, identity_id: str, *, removed: Optional[str] = None) -> None:
         instances = self._loaded.get(identity_id, {})
-        entries = [
+        raw = self._storage.load(identity_id, self.CAP_NAMESPACE) or {}
+        # A deployment may not load every installed plugin. Preserve those
+        # records rather than silently uninstalling them on an unrelated edit.
+        entries = [entry for entry in raw.get("installed", [])
+                   if entry.get("id") not in instances and entry.get("id") != removed]
+        entries += [
             {"id": c.id, "version": c.version, "config": c._config}
             for c in instances.values()
         ]
-        self._storage.save(identity_id, self.CAP_NAMESPACE, {"installed": entries})
+        self._storage.save(identity_id, self.CAP_NAMESPACE, {**raw, "installed": entries})
 
     # ── Public API ─────────────────────────────────────────────────────
 
     def install(
         self, identity_id: str, cap_id: str, config: Optional[dict] = None
     ) -> Capability:
+        # Reconfiguration must not silently restore revoked default grants.
+        persisted = self._storage.load(identity_id, self.CAP_NAMESPACE) or {}
+        already_installed = any(entry.get("id") == cap_id
+                                for entry in persisted.get("installed", []))
+        caps = self._load_identity_caps(identity_id)
+        already_installed = already_installed or cap_id in caps
         cls = self._resolve_class(identity_id, cap_id)
         cap = cls(config=config or {})
         cap.install(identity_id, self._storage)
-        caps = self._load_identity_caps(identity_id)
         caps[cap_id] = cap
         self._save(identity_id)
-        for permission in cap.default_grants:
-            self.grant(identity_id, cap_id, permission)
+        if not already_installed:
+            for permission in cap.default_grants:
+                self.grant(identity_id, cap_id, permission)
         return cap
 
     def _resolve_class(self, identity_id: str, cap_id: str) -> type[Capability]:
@@ -120,7 +132,7 @@ class CapabilityRegistry:
         if cap_id in caps:
             caps[cap_id].uninstall(identity_id, self._storage)
             del caps[cap_id]
-            self._save(identity_id)
+            self._save(identity_id, removed=cap_id)
             self._revoke_capability_grants(identity_id, cap_id)
 
     def get(self, identity_id: str, cap_id: str) -> Optional[Capability]:

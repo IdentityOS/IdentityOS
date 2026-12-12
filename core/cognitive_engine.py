@@ -45,6 +45,8 @@ class ComposedContext:
     #   "facts"   — identity fact-store record IDs rendered into the prompt
     # Lets callers prove which context a generation was grounded in.
     source_ids: Dict[str, list] = field(default_factory=dict)
+    _memory_offsets: list[tuple[str, str, int]] = field(default_factory=list, repr=False)
+    _fact_offsets: list[tuple[str, int]] = field(default_factory=list, repr=False)
 
     def render(self, separator: str = "\n\n") -> str:
         sections = []
@@ -109,8 +111,10 @@ class ContextComposer:
         include_motivations: bool = True,
         include_timeline: bool = True,
         include_synthesis: bool = True,
+        compact_context: bool = False,
     ):
         self.max_tokens = max_tokens
+        self.compact_context = compact_context
         self.include_identity = include_identity
         self.include_identity_evolution = include_identity_evolution
         self.include_memory = include_memory
@@ -329,7 +333,11 @@ class ContextComposer:
             "- Do not guess GitHub repository names based on the current working directory.\n"
         )
 
-        ctx.runtime_directives_block = "".join(parts)
+        if self.compact_context:
+            from .context_compact import COMPACT_DIRECTIVES
+            ctx.runtime_directives_block = COMPACT_DIRECTIVES
+        else:
+            ctx.runtime_directives_block = "".join(parts)
 
         if user_profile:
             ctx.user_knowledge_block = user_profile.to_prompt_block()
@@ -414,7 +422,10 @@ class ContextComposer:
         if evidence_results:
             ctx.evidence_footer_block = self._render_evidence_footer(evidence_results)
 
-        if self.max_tokens > 0:
+        # Compact projection preserves complete selected records. Its budget
+        # is checked against the assembled request by the runtime, not by
+        # cutting policy or evidence strings at arbitrary character offsets.
+        if self.max_tokens > 0 and not self.compact_context:
             self.apply_budget(ctx, self.max_tokens)
         return ctx
 
@@ -468,11 +479,23 @@ class ContextComposer:
             b_len = len(block)
             if b_len <= overage:
                 setattr(ctx, name, "")
+                kept = 0
                 overage -= b_len
             else:
-                keep = b_len - overage
-                setattr(ctx, name, block[:keep] + "\n[... truncated ...]")
+                marker = "\n[... truncated ...]"
+                kept = max(0, b_len - overage - len(marker))
+                setattr(ctx, name, block[:kept] + marker if kept else "")
                 overage = 0
+            if name == "memory_block":
+                for source in ("memory", "recent"):
+                    ctx.source_ids[source] = [
+                        id_ for category, id_, end in ctx._memory_offsets
+                        if category == source and end <= kept
+                    ]
+            elif name == "identity_evolution_block":
+                ctx.source_ids["facts"] = [
+                    id_ for id_, end in ctx._fact_offsets if end <= kept
+                ]
         if overage <= 0:
             return
         for key in sorted(ctx.custom_blocks, key=lambda k: -len(ctx.custom_blocks[k])):
@@ -545,36 +568,48 @@ class ContextComposer:
 
         lines = ["## Identity (Evolved)"]
         has_any = False
+        marks: dict[str, int] = {}
+
+        def add_fact_line(fact, rendered: str) -> None:
+            lines.append(rendered)
+            fact_id = getattr(fact, "fact_id", None)
+            if ctx is not None and fact_id:
+                marks[fact_id] = len(lines)
 
         from .identity_facts import FactDomain
 
         active_facts = fact_store.active()
         if active_facts:
             has_any = True
-            rendered_ids = ctx.source_ids.setdefault("facts", []) if ctx is not None else []
             for f in active_facts:
-                if getattr(f, "id", None):
-                    rendered_ids.append(f.id)
                 confidence_pct = int(f.confidence * 100)
                 reinforced = f" (reinforced {f.times_reinforced}x)" if f.times_reinforced > 0 else ""
-                lines.append(
-                    f"  - {f.field}: {f.value} "
-                    f"[confidence: {confidence_pct}%{reinforced}]"
+                label = f"{f.domain.value}/{f.field}" if self.compact_context else f.field
+                add_fact_line(
+                    f,
+                    f"  - {label}: {f.value} "
+                    f"[confidence: {confidence_pct}%{reinforced}]",
                 )
+
+        # The canonical listing already contains every active fact, including
+        # its full value. Domain-specific repeats below are presentation only.
+        if self.compact_context:
+            if ctx is not None:
+                for fact_id, line in marks.items():
+                    ctx.source_ids.setdefault("facts", []).append(fact_id)
+                    ctx._fact_offsets.append(
+                        (fact_id, sum(len(text) for text in lines[:line]) + line - 1)
+                    )
+            return "\n".join(lines) if has_any else ""
 
         prefs = fact_store.by_domain(FactDomain.PREFERENCE)
         active_prefs = [f for f in prefs if f.status.value == "active"]
         if active_prefs:
             has_any = True
             lines.append("Preferences:")
-            if ctx is not None:
-                rendered_ids = ctx.source_ids.setdefault("facts", [])
-                for f in active_prefs:
-                    if getattr(f, "id", None):
-                        rendered_ids.append(f.id)
             for f in active_prefs:
                 label = f.field.split(".")[-1].replace("_", " ")
-                lines.append(f"  - {label}: {f.value}")
+                add_fact_line(f, f"  - {label}: {f.value}")
 
         beliefs = fact_store.by_domain(FactDomain.BELIEF)
         active_beliefs = [f for f in beliefs if f.status.value == "active"]
@@ -612,8 +647,13 @@ class ContextComposer:
         if not has_any:
             return ""
 
+        if ctx is not None:
+            for fact_id, line in marks.items():
+                ctx.source_ids.setdefault("facts", []).append(fact_id)
+                ctx._fact_offsets.append(
+                    (fact_id, sum(len(text) for text in lines[:line]) + line - 1)
+                )
         return "\n".join(lines)
-
     def _score_memory(
         self, frag: "MemoryFragment", query: Optional[str] = None,
     ) -> float:
@@ -652,6 +692,12 @@ class ContextComposer:
             return ""
 
         lines: list[str] = []
+        sources: list[tuple[str, str, int]] = []
+
+        def add_fragment(fragment, category, rendered):
+            lines.append(rendered)
+            if fragment.id:
+                sources.append((category, fragment.id, len(lines)))
 
         # ── 1. WORKING MEMORY (Recent Conversation) ──────────────────────
         recent_interactions = [
@@ -663,16 +709,20 @@ class ContextComposer:
             reverse=True
         )
         
-        working_memory = recent_interactions[:4] 
+        if self.compact_context and session_id:
+            # A new task should not inherit four arbitrary prior interactions.
+            # Preserve the current conversation. If it is empty, keep one
+            # recent prior turn for short or elliptical follow-ups; other
+            # previous-session records must compete in historical retrieval.
+            current = [f for f in recent_interactions if f.session_id == session_id]
+            working_memory = current[:4] if current else recent_interactions[:1]
+        else:
+            working_memory = recent_interactions[:4]
         
         if working_memory:
             lines.append("## Recent Conversation (Working Memory)")
-            if ctx is not None:
-                ctx.source_ids.setdefault("recent", []).extend(
-                    f.id for f in working_memory if f.id
-                )
             for frag in reversed(working_memory):
-                lines.append(f"  {frag.content}")
+                add_fragment(frag, "recent", f"  {frag.content}")
             lines.append("")
 
         recent_ids = {f.id for f in working_memory}
@@ -686,12 +736,8 @@ class ContextComposer:
             relevant_past = [(frag, sc) for frag, sc in scored[:top_k] if sc > 1.5]
             if relevant_past:
                 lines.append("## Relevant Past Memories")
-                if ctx is not None:
-                    ctx.source_ids.setdefault("memory", []).extend(
-                        frag.id for frag, _ in relevant_past if frag.id
-                    )
                 for frag, sc in relevant_past:
-                    lines.append(f"  [{frag.memory_type.value.upper()}] {frag.content}")
+                    add_fragment(frag, "memory", f"  [{frag.memory_type.value.upper()}] {frag.content}")
                 lines.append("")
         else:
             current_frags = [f for f in all_frags if f.session_id == session_id and f.id not in recent_ids]
@@ -701,21 +747,60 @@ class ContextComposer:
                 scored = [(f, self._score_memory(f, query)) for f in current_frags]
                 scored.sort(key=lambda x: x[1], reverse=True)
                 lines.append("## This Conversation")
-                if ctx is not None:
-                    ctx.source_ids.setdefault("memory", []).extend(
-                        f.id for f, _ in scored[:top_k] if f.id
-                    )
                 for frag, sc in scored[:top_k]:
-                    lines.append(f"  [{frag.memory_type.value.upper()}] {frag.content}")
+                    add_fragment(frag, "memory", f"  [{frag.memory_type.value.upper()}] {frag.content}")
                 lines.append("")
 
-            if past_frags and query and any(kw in (query or "").lower() for kw in ["before", "previous", "earlier", "last time", "remember", "past", "before this session"]):
-                scored = [(f, self._score_memory(f, query)) for f in past_frags]
-                scored.sort(key=lambda x: x[1], reverse=True)
-                lines.append("## Past Conversations (NOT this session)")
-                for frag, sc in scored[:3]:
-                    lines.append(f"  [{frag.memory_type.value.upper()}] {frag.content}")
+            if past_frags and query and top_k > 0:
+                from heapq import nlargest
+                import re
+                from .memory import memory_query_match, memory_query_terms
 
+                explicit = re.search(r"\b(before|previous|earlier|last time|remember|past)\b", query, re.I)
+                terms = memory_query_terms(query)
+                matches = ((memory_query_match(f, terms), f) for f in past_frags)
+                # A new-session task can refer to old work without saying "remember".
+                # Do not surface unrelated historical records on ordinary requests.
+                eligible = ((match, self._score_memory(f, query), f)
+                            for match, f in matches if explicit or match[1] >= min(2, len(terms)) > 0)
+                selected = nlargest(min(3, top_k), eligible, key=lambda entry: (entry[0], entry[1]))
+                if selected:
+                    lines.append("## Past Conversations (NOT this session)")
+                    for _, _, frag in selected:
+                        add_fragment(frag, "memory", f"  [{frag.memory_type.value.upper()}] {frag.content}")
+
+        if (self.compact_context and sources and top_k > 0
+                and identity_id and user_id is not None):
+            # Follow explicit one-hop links only inside the already authorized
+            # candidate set. Do not infer links from equal content or disclose
+            # an out-of-scope/missing record's existence. This is related
+            # evidence, not proof that a record is authoritative or current.
+            visible = {f.id: f for f in all_frags}
+            included = {id_ for _, id_, _ in sources}
+            related = []
+            for _, id_, _ in list(sources):
+                fragment = visible.get(id_)
+                if fragment is None:
+                    continue
+                for linked_id in fragment.related_memory_ids:
+                    if linked_id in visible and linked_id not in included:
+                        included.add(linked_id)
+                        related.append(visible[linked_id])
+            if related:
+                lines.append("")
+                lines.append("## Linked historical evidence (check dates and corrections)")
+                limit = min(4, top_k)
+                for frag in related[:limit]:
+                    add_fragment(frag, "memory",
+                                 f"  [{frag.memory_type.value.upper()}] {frag.content}")
+                if len(related) > limit:
+                    lines.append("  [Additional visible linked records omitted by retrieval limit.]")
+
+        if ctx is not None:
+            for category, id_, line in sources:
+                ctx.source_ids.setdefault(category, []).append(id_)
+                end = sum(len(text) for text in lines[:line]) + line - 1
+                ctx._memory_offsets.append((category, id_, end))
         return "\n".join(lines)
 
     def _render_relationships(
