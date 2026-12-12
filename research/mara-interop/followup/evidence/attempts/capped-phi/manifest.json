@@ -1,0 +1,16 @@
+{
+  "identityos": "fb9ce912b719d9a107e497a617e64f69c434b002",
+  "models": {
+    "phi4-mini:latest": "78fad5d182a7c33065e153a5f8ba210754207ba9d91973f57dffa7f487363753",
+    "llama3.2:1b": "baf6a787fdffd633537aa2eb51cfd54cb93ff08e28040095462bb63daf552878"
+  },
+  "seeds": [
+    101,
+    202,
+    303,
+    404,
+    505,
+    606
+  ],
+  "context_tokens": 1200
+}

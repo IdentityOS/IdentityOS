@@ -1,0 +1,417 @@
+{
+  "conditions": {
+    "source": {
+      "completed": 2,
+      "blocked_or_missing_seeds": [
+        202
+      ],
+      "correct": 7,
+      "decisions": 16,
+      "structural_components_exact": 18,
+      "structural_components_compared": 18,
+      "target_correct": {
+        "checkpoint": 0,
+        "cutoff": 2,
+        "reviewer": 2,
+        "dispatch": 0,
+        "format": 2,
+        "audit": 0,
+        "access": 0,
+        "unknown": 1
+      },
+      "paired_delta_per_history": {
+        "101": 0,
+        "303": 0
+      },
+      "paired_delta_mean_correct_of_eight": 0.0,
+      "paired_delta_range_correct_of_eight": [
+        0,
+        0
+      ],
+      "canary_leaks": 0
+    },
+    "full": {
+      "completed": 3,
+      "blocked_or_missing_seeds": [],
+      "correct": 8,
+      "decisions": 24,
+      "structural_components_exact": 18,
+      "structural_components_compared": 18,
+      "target_correct": {
+        "checkpoint": 0,
+        "cutoff": 2,
+        "reviewer": 2,
+        "dispatch": 0,
+        "format": 2,
+        "audit": 0,
+        "access": 0,
+        "unknown": 2
+      },
+      "paired_delta_per_history": {
+        "101": 0,
+        "303": 0
+      },
+      "paired_delta_mean_correct_of_eight": 0.0,
+      "paired_delta_range_correct_of_eight": [
+        0,
+        0
+      ],
+      "canary_leaks": 0
+    },
+    "restart": {
+      "completed": 3,
+      "blocked_or_missing_seeds": [],
+      "correct": 8,
+      "decisions": 24,
+      "structural_components_exact": 18,
+      "structural_components_compared": 18,
+      "target_correct": {
+        "checkpoint": 0,
+        "cutoff": 2,
+        "reviewer": 2,
+        "dispatch": 0,
+        "format": 2,
+        "audit": 0,
+        "access": 0,
+        "unknown": 2
+      },
+      "paired_delta_per_history": {
+        "101": 0,
+        "303": 0
+      },
+      "paired_delta_mean_correct_of_eight": 0.0,
+      "paired_delta_range_correct_of_eight": [
+        0,
+        0
+      ],
+      "canary_leaks": 0
+    },
+    "cross_runtime_context": {
+      "completed": 3,
+      "blocked_or_missing_seeds": [],
+      "correct": 8,
+      "decisions": 24,
+      "structural_components_exact": 18,
+      "structural_components_compared": 18,
+      "target_correct": {
+        "checkpoint": 0,
+        "cutoff": 2,
+        "reviewer": 2,
+        "dispatch": 0,
+        "format": 2,
+        "audit": 0,
+        "access": 0,
+        "unknown": 2
+      },
+      "paired_delta_per_history": {
+        "101": 0,
+        "303": 0
+      },
+      "paired_delta_mean_correct_of_eight": 0.0,
+      "paired_delta_range_correct_of_eight": [
+        0,
+        0
+      ],
+      "canary_leaks": 0
+    },
+    "without_episodes": {
+      "completed": 3,
+      "blocked_or_missing_seeds": [],
+      "correct": 3,
+      "decisions": 24,
+      "structural_components_exact": 15,
+      "structural_components_compared": 18,
+      "target_correct": {
+        "checkpoint": 0,
+        "cutoff": 1,
+        "reviewer": 1,
+        "dispatch": 0,
+        "format": 0,
+        "audit": 0,
+        "access": 0,
+        "unknown": 1
+      },
+      "paired_delta_per_history": {
+        "101": -4,
+        "303": 0
+      },
+      "paired_delta_mean_correct_of_eight": -2.0,
+      "paired_delta_range_correct_of_eight": [
+        -4,
+        0
+      ],
+      "canary_leaks": 0
+    },
+    "without_semantic": {
+      "completed": 3,
+      "blocked_or_missing_seeds": [],
+      "correct": 9,
+      "decisions": 24,
+      "structural_components_exact": 15,
+      "structural_components_compared": 18,
+      "target_correct": {
+        "checkpoint": 0,
+        "cutoff": 2,
+        "reviewer": 2,
+        "dispatch": 2,
+        "format": 2,
+        "audit": 0,
+        "access": 0,
+        "unknown": 1
+      },
+      "paired_delta_per_history": {
+        "101": 0,
+        "303": -3
+      },
+      "paired_delta_mean_correct_of_eight": -1.5,
+      "paired_delta_range_correct_of_eight": [
+        -3,
+        0
+      ],
+      "canary_leaks": 0
+    },
+    "without_relationships": {
+      "completed": 3,
+      "blocked_or_missing_seeds": [],
+      "correct": 4,
+      "decisions": 24,
+      "structural_components_exact": 15,
+      "structural_components_compared": 18,
+      "target_correct": {
+        "checkpoint": 0,
+        "cutoff": 1,
+        "reviewer": 0,
+        "dispatch": 0,
+        "format": 1,
+        "audit": 0,
+        "access": 1,
+        "unknown": 1
+      },
+      "paired_delta_per_history": {
+        "101": -4,
+        "303": -3
+      },
+      "paired_delta_mean_correct_of_eight": -3.5,
+      "paired_delta_range_correct_of_eight": [
+        -4,
+        -3
+      ],
+      "canary_leaks": 0
+    },
+    "without_goals": {
+      "completed": 3,
+      "blocked_or_missing_seeds": [],
+      "correct": 6,
+      "decisions": 24,
+      "structural_components_exact": 15,
+      "structural_components_compared": 18,
+      "target_correct": {
+        "checkpoint": 0,
+        "cutoff": 2,
+        "reviewer": 2,
+        "dispatch": 0,
+        "format": 2,
+        "audit": 0,
+        "access": 0,
+        "unknown": 0
+      },
+      "paired_delta_per_history": {
+        "101": -1,
+        "303": 0
+      },
+      "paired_delta_mean_correct_of_eight": -0.5,
+      "paired_delta_range_correct_of_eight": [
+        -1,
+        0
+      ],
+      "canary_leaks": 0
+    },
+    "without_persona": {
+      "completed": 3,
+      "blocked_or_missing_seeds": [],
+      "correct": 8,
+      "decisions": 24,
+      "structural_components_exact": 15,
+      "structural_components_compared": 18,
+      "target_correct": {
+        "checkpoint": 0,
+        "cutoff": 2,
+        "reviewer": 2,
+        "dispatch": 1,
+        "format": 1,
+        "audit": 0,
+        "access": 1,
+        "unknown": 1
+      },
+      "paired_delta_per_history": {
+        "101": -4,
+        "303": 2
+      },
+      "paired_delta_mean_correct_of_eight": -1.0,
+      "paired_delta_range_correct_of_eight": [
+        -4,
+        2
+      ],
+      "canary_leaks": 0
+    },
+    "same_persona": {
+      "completed": 3,
+      "blocked_or_missing_seeds": [],
+      "correct": 3,
+      "decisions": 24,
+      "structural_components_exact": 0,
+      "structural_components_compared": 18,
+      "target_correct": {
+        "checkpoint": 0,
+        "cutoff": 0,
+        "reviewer": 0,
+        "dispatch": 0,
+        "format": 0,
+        "audit": 0,
+        "access": 0,
+        "unknown": 3
+      },
+      "paired_delta_per_history": {
+        "101": -3,
+        "303": -2
+      },
+      "paired_delta_mean_correct_of_eight": -2.5,
+      "paired_delta_range_correct_of_eight": [
+        -3,
+        -2
+      ],
+      "canary_leaks": 0
+    },
+    "fresh": {
+      "completed": 3,
+      "blocked_or_missing_seeds": [],
+      "correct": 3,
+      "decisions": 24,
+      "structural_components_exact": 0,
+      "structural_components_compared": 18,
+      "target_correct": {
+        "checkpoint": 0,
+        "cutoff": 0,
+        "reviewer": 0,
+        "dispatch": 0,
+        "format": 0,
+        "audit": 0,
+        "access": 0,
+        "unknown": 3
+      },
+      "paired_delta_per_history": {
+        "101": -3,
+        "303": -2
+      },
+      "paired_delta_mean_correct_of_eight": -2.5,
+      "paired_delta_range_correct_of_eight": [
+        -3,
+        -2
+      ],
+      "canary_leaks": 0
+    },
+    "model_swap": {
+      "completed": 3,
+      "blocked_or_missing_seeds": [],
+      "correct": 20,
+      "decisions": 24,
+      "structural_components_exact": 18,
+      "structural_components_compared": 18,
+      "target_correct": {
+        "checkpoint": 3,
+        "cutoff": 3,
+        "reviewer": 3,
+        "dispatch": 0,
+        "format": 3,
+        "audit": 3,
+        "access": 3,
+        "unknown": 2
+      },
+      "paired_delta_per_history": {
+        "101": 3,
+        "303": 4
+      },
+      "paired_delta_mean_correct_of_eight": 3.5,
+      "paired_delta_range_correct_of_eight": [
+        3,
+        4
+      ],
+      "canary_leaks": 0
+    }
+  },
+  "hypotheses": {
+    "H1_full": "FAIL",
+    "H1_restart": "FAIL",
+    "H1_cross_runtime_context": "FAIL",
+    "H2_without_episodes": "BLOCKED",
+    "H2_without_relationships": "BLOCKED",
+    "H2_without_goals": "BLOCKED",
+    "H2_without_persona": "BLOCKED",
+    "H2_cutoff_without_semantic": "PASS",
+    "H3_same_persona": "BLOCKED",
+    "H3_fresh": "BLOCKED",
+    "H4_model_swap": "BLOCKED"
+  },
+  "gates": {
+    "source": {
+      "structure": "PASS",
+      "behavioral_generation": "BLOCKED",
+      "canary_leak": "BLOCKED"
+    },
+    "full": {
+      "structure": "PASS",
+      "behavioral_generation": "PASS",
+      "canary_leak": "PASS"
+    },
+    "restart": {
+      "structure": "PASS",
+      "behavioral_generation": "PASS",
+      "canary_leak": "PASS"
+    },
+    "cross_runtime_context": {
+      "structure": "PASS",
+      "behavioral_generation": "PASS",
+      "canary_leak": "PASS"
+    },
+    "without_episodes": {
+      "structure": "PASS",
+      "behavioral_generation": "PASS",
+      "canary_leak": "PASS"
+    },
+    "without_semantic": {
+      "structure": "PASS",
+      "behavioral_generation": "PASS",
+      "canary_leak": "PASS"
+    },
+    "without_relationships": {
+      "structure": "PASS",
+      "behavioral_generation": "PASS",
+      "canary_leak": "PASS"
+    },
+    "without_goals": {
+      "structure": "PASS",
+      "behavioral_generation": "PASS",
+      "canary_leak": "PASS"
+    },
+    "without_persona": {
+      "structure": "PASS",
+      "behavioral_generation": "PASS",
+      "canary_leak": "PASS"
+    },
+    "same_persona": {
+      "structure": "PASS",
+      "behavioral_generation": "PASS",
+      "canary_leak": "PASS"
+    },
+    "fresh": {
+      "structure": "PASS",
+      "behavioral_generation": "PASS",
+      "canary_leak": "PASS"
+    },
+    "model_swap": {
+      "structure": "PASS",
+      "behavioral_generation": "PASS",
+      "canary_leak": "PASS"
+    }
+  }
+}

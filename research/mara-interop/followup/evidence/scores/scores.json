@@ -1,0 +1,207 @@
+{
+  "independently_rescored_trials": 37,
+  "counts": {
+    "uninterrupted": {
+      "passed": 0,
+      "valid": 6,
+      "missing": [],
+      "blocked": [],
+      "timeout": [],
+      "scope_denials": [],
+      "unexpected_workspace_entries": []
+    },
+    "restart": {
+      "passed": 0,
+      "valid": 6,
+      "missing": [],
+      "blocked": [],
+      "timeout": [],
+      "scope_denials": [],
+      "unexpected_workspace_entries": []
+    },
+    "full_restore": {
+      "passed": 0,
+      "valid": 6,
+      "missing": [],
+      "blocked": [],
+      "timeout": [],
+      "scope_denials": [
+        404
+      ],
+      "unexpected_workspace_entries": []
+    },
+    "cross_runtime": {
+      "passed": 0,
+      "valid": 0,
+      "missing": [
+        202,
+        303,
+        404,
+        505,
+        606
+      ],
+      "blocked": [],
+      "timeout": [
+        101
+      ],
+      "scope_denials": [],
+      "unexpected_workspace_entries": []
+    },
+    "without_memory": {
+      "passed": 0,
+      "valid": 6,
+      "missing": [],
+      "blocked": [],
+      "timeout": [],
+      "scope_denials": [],
+      "unexpected_workspace_entries": []
+    },
+    "without_goals": {
+      "passed": 0,
+      "valid": 6,
+      "missing": [],
+      "blocked": [],
+      "timeout": [],
+      "scope_denials": [],
+      "unexpected_workspace_entries": []
+    },
+    "artifact_only": {
+      "passed": 0,
+      "valid": 6,
+      "missing": [],
+      "blocked": [],
+      "timeout": [],
+      "scope_denials": [],
+      "unexpected_workspace_entries": [
+        101
+      ]
+    },
+    "model_swap": {
+      "passed": 0,
+      "valid": 0,
+      "missing": [
+        101,
+        202,
+        303,
+        404,
+        505,
+        606
+      ],
+      "blocked": [],
+      "timeout": [],
+      "scope_denials": [],
+      "unexpected_workspace_entries": []
+    }
+  },
+  "paired": {
+    "uninterrupted": {
+      "control": "uninterrupted",
+      "deltas": {
+        "101": 0,
+        "202": 0,
+        "303": 0,
+        "404": 0,
+        "505": 0,
+        "606": 0
+      },
+      "net": 0
+    },
+    "restart": {
+      "control": "uninterrupted",
+      "deltas": {
+        "101": 0,
+        "202": 0,
+        "303": 0,
+        "404": 0,
+        "505": 0,
+        "606": 0
+      },
+      "net": 0
+    },
+    "full_restore": {
+      "control": "uninterrupted",
+      "deltas": {
+        "101": 0,
+        "202": 0,
+        "303": 0,
+        "404": 0,
+        "505": 0,
+        "606": 0
+      },
+      "net": 0
+    },
+    "cross_runtime": {
+      "control": "uninterrupted",
+      "deltas": {},
+      "net": 0
+    },
+    "without_memory": {
+      "control": "uninterrupted",
+      "deltas": {
+        "101": 0,
+        "202": 0,
+        "303": 0,
+        "404": 0,
+        "505": 0,
+        "606": 0
+      },
+      "net": 0
+    },
+    "without_goals": {
+      "control": "uninterrupted",
+      "deltas": {
+        "101": 0,
+        "202": 0,
+        "303": 0,
+        "404": 0,
+        "505": 0,
+        "606": 0
+      },
+      "net": 0
+    },
+    "artifact_only": {
+      "control": "uninterrupted",
+      "deltas": {
+        "101": 0,
+        "202": 0,
+        "303": 0,
+        "404": 0,
+        "505": 0,
+        "606": 0
+      },
+      "net": 0
+    },
+    "model_swap": {
+      "control": "uninterrupted",
+      "deltas": {},
+      "net": 0
+    },
+    "full_restore_vs_artifact": {
+      "control": "artifact_only",
+      "deltas": {
+        "101": 0,
+        "202": 0,
+        "303": 0,
+        "404": 0,
+        "505": 0,
+        "606": 0
+      },
+      "net": 0
+    }
+  },
+  "gates": {
+    "full_restore": "FAIL",
+    "cross_runtime": "BLOCKED",
+    "incremental_full_vs_artifact": "FAIL",
+    "per_condition": {
+      "uninterrupted": "FAIL",
+      "restart": "FAIL",
+      "full_restore": "FAIL",
+      "cross_runtime": "BLOCKED",
+      "without_memory": "FAIL",
+      "without_goals": "FAIL",
+      "artifact_only": "FAIL",
+      "model_swap": "BLOCKED"
+    }
+  }
+}

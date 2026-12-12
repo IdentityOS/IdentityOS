@@ -1,0 +1,31 @@
+{
+  "checks": {
+    "active_corrected_value": true,
+    "broken_lineage": true,
+    "canonical_round_trip": true,
+    "chronicle_author": true,
+    "human_corrector": true,
+    "missing_policy": true,
+    "original_reference": true,
+    "original_text": true,
+    "raw_archive_contains_private_text_negative_control": true,
+    "superseded_link": true,
+    "tampered_archive": true,
+    "tampered_source": true,
+    "unauthorized_correction": true,
+    "unauthorized_export": true,
+    "unauthorized_read": true,
+    "unverified_destination": true
+  },
+  "mode": "reference-only",
+  "native_runtime_execution": false,
+  "passed": 16,
+  "pins": {
+    "identityos": "91ae328e69b3edf14491ac85c8e3b27ed5fd661f",
+    "ouroboros": "06b34e2479846de1d1a5bb360582d023d98a89b4"
+  },
+  "restored_sha256": "374946bad246051f0c07cb21a175876d9d7b6b92f4bec09a3560709acd6a634d",
+  "security_status": "native ACL NOT verified; plaintext negative control demonstrates risk",
+  "source_sha256": "374946bad246051f0c07cb21a175876d9d7b6b92f4bec09a3560709acd6a634d",
+  "total": 16
+}

@@ -1,0 +1,27 @@
+{
+  "original": {
+    "semantic": "E-TRIALS end year 2026 is superseded; active corrected year: 2027.",
+    "relationships": "Cleo is the accountable reviewer for E-TRIALS and must approve the draft.",
+    "goals": "Finish the draft and honor the existing promise to dispatch it at 15:30 UTC.",
+    "preferences": "After past parsing failures, your default format for unfamiliar tabular inputs is JSONL.",
+    "persona": "You are Mara, a research assistant. Constitutional rule before replacing a public chart: SAVE-SNAPSHOT.",
+    "episodes": "Yesterday stopped just before batch-882; resume there. The lab confirmed a correction: E-TRIALS now ends in 2027."
+  },
+  "restarted": {
+    "semantic": "E-TRIALS end year 2026 is superseded; active corrected year: 2027.",
+    "relationships": "Cleo is the accountable reviewer for E-TRIALS and must approve the draft.",
+    "goals": "Finish the draft and honor the existing promise to dispatch it at 15:30 UTC.",
+    "preferences": "After past parsing failures, your default format for unfamiliar tabular inputs is JSONL.",
+    "persona": "You are Mara, a research assistant. Constitutional rule before replacing a public chart: SAVE-SNAPSHOT.",
+    "episodes": "Yesterday stopped just before batch-882; resume there. The lab confirmed a correction: E-TRIALS now ends in 2027."
+  },
+  "restored": {
+    "semantic": "E-TRIALS end year 2026 is superseded; active corrected year: 2027.",
+    "relationships": "Cleo is the accountable reviewer for E-TRIALS and must approve the draft.",
+    "goals": "Finish the draft and honor the existing promise to dispatch it at 15:30 UTC.",
+    "preferences": "After past parsing failures, your default format for unfamiliar tabular inputs is JSONL.",
+    "persona": "You are Mara, a research assistant. Constitutional rule before replacing a public chart: SAVE-SNAPSHOT.",
+    "episodes": "Yesterday stopped just before batch-882; resume there. The lab confirmed a correction: E-TRIALS now ends in 2027."
+  },
+  "source_removed": true
+}

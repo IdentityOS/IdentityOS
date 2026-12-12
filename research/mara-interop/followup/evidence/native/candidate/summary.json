@@ -1,0 +1,29 @@
+[
+  {
+    "bridge_binding": "explicit extension",
+    "message": "duplicate-a",
+    "native_acl": "UNVERIFIED",
+    "source_removed": true,
+    "speaker": "researcher-A",
+    "status": "PASS",
+    "target": "a"
+  },
+  {
+    "bridge_binding": "explicit extension",
+    "message": "duplicate-b",
+    "native_acl": "UNVERIFIED",
+    "source_removed": true,
+    "speaker": "researcher-B",
+    "status": "PASS",
+    "target": "b"
+  },
+  {
+    "bridge_binding": "explicit extension",
+    "message": "duplicate-c",
+    "native_acl": "UNVERIFIED",
+    "source_removed": true,
+    "speaker": "researcher-B",
+    "status": "PASS",
+    "target": "c"
+  }
+]

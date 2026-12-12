@@ -1,0 +1,21 @@
+{
+  "archived_namespaces": [
+    "fact_store",
+    "identity_spec",
+    "latest_snapshot"
+  ],
+  "bible_git_lineage": "FAIL",
+  "bible_text": "extension",
+  "corrected_lookup": "Actually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.",
+  "event_time_authorization": "UNSUPPORTED",
+  "per_record_native_acl": "UNSUPPORTED",
+  "pins": {
+    "identity": "fb9ce912b719d9a107e497a617e64f69c434b002",
+    "ouro": "06b34e2479846de1d1a5bb360582d023d98a89b4"
+  },
+  "portable_graph": "FAIL",
+  "private_omission": "PASS",
+  "source_and_restore_digest": "ad14be55913de653f3d3ce7ba1b6d279cecc4e4b9bf594f4edcd7e84e63b916d",
+  "source_removed": true,
+  "status": "PASS"
+}

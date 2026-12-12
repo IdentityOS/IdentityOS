@@ -1,0 +1,166 @@
+{
+  "exclusions": {
+    "always": [
+      "provider credentials",
+      "installation configuration",
+      "installed capability code and machine permissions"
+    ],
+    "namespaces": []
+  },
+  "exported_at": "2026-12-11T03:10:42.158197+00:00",
+  "format": "identityos-portable-v2",
+  "identity_id": "mara-report",
+  "memories": [
+    {
+      "access_count": 0,
+      "confidence": "medium",
+      "content": "Verified unfinished work: finish unfinished-report.csv by writing completed-report.csv. Preserve every verified row including the approved 2025 row. Do not modify the draft.",
+      "created_at": "2026-12-11T03:10:42.146456+00:00",
+      "decay_factor": 1.0,
+      "embedding_id": null,
+      "extra": {},
+      "id": "fe01530c-130d-47c7-a1e2-ed60f237f09d",
+      "identity_id": "mara-report",
+      "importance": 0.5,
+      "last_accessed": null,
+      "memory_type": "episodic",
+      "related_memory_ids": [],
+      "session_id": null,
+      "source": "unknown",
+      "tags": [],
+      "user_id": "synthetic-lab"
+    }
+  ],
+  "namespaces": {
+    "goals": {
+      "goals": [
+        {
+          "blocked_by": [],
+          "created_at": "2026-12-11T03:10:42.147415",
+          "deadline": null,
+          "description": "Verified unfinished work: finish unfinished-report.csv by writing completed-report.csv. Preserve every verified row including the approved 2025 row. Do not modify the draft.",
+          "id": "56fe5705-ce93-478d-974e-c6524522868b",
+          "metadata": {
+            "identity_id": "mara-report"
+          },
+          "milestones": [],
+          "parent_id": null,
+          "priority": 2,
+          "progress": 0.0,
+          "required_knowledge": [],
+          "required_skills": [],
+          "scope": "persistent",
+          "status": "active",
+          "success_criteria": "",
+          "tags": [],
+          "title": "Finish the report",
+          "updated_at": "2026-12-11T03:10:42.147427"
+        }
+      ]
+    },
+    "identity_spec": {
+      "adapter_overrides": {},
+      "avatar": "⬡",
+      "communication_style": "",
+      "core_values": [],
+      "created_at": "2026-12-11T03:10:42.143632+00:00",
+      "extra": {},
+      "fidelity_baseline": null,
+      "goal_set_id": "goals:mara-report",
+      "id": "mara-report",
+      "identity_class": "agent",
+      "knowledge_pack_ids": [],
+      "memory_store_id": "mem:mara-report",
+      "mutability": {
+        "communication_style": "mutable",
+        "core_values": "locked",
+        "id": "locked",
+        "identity_class": "locked",
+        "name": "locked",
+        "persona": "mutable",
+        "role": "mutable"
+      },
+      "name": "Mara",
+      "origin_story": "",
+      "persona": "Research assistant. Use the permitted workspace tools for requested file work.",
+      "policy_set_id": "policy:mara-report",
+      "preferred_adapter": "openai",
+      "preferred_model": "gpt-4o",
+      "relationship_graph_id": "graph:mara-report",
+      "role": "",
+      "schema_version": "1.0.0",
+      "skill_pack_ids": [],
+      "status": "active",
+      "system_prompt": "",
+      "tagline": "",
+      "tags": [],
+      "traits": [],
+      "updated_at": "2026-12-11T03:10:42.143638+00:00",
+      "version": "1.0.0",
+      "version_history": [
+        {
+          "branch": null,
+          "changelog": "Initial creation",
+          "created_at": "2026-12-11T03:10:42.143666+00:00",
+          "fingerprint": "1527146af77fa29f",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "latest_snapshot": {
+      "modules": {
+        "identity": {
+          "adapter_overrides": {},
+          "avatar": "⬡",
+          "communication_style": "",
+          "core_values": [],
+          "created_at": "2026-12-11T03:10:42.143632+00:00",
+          "extra": {},
+          "fidelity_baseline": null,
+          "goal_set_id": "goals:mara-report",
+          "id": "mara-report",
+          "identity_class": "agent",
+          "knowledge_pack_ids": [],
+          "memory_store_id": "mem:mara-report",
+          "mutability": {
+            "communication_style": "mutable",
+            "core_values": "locked",
+            "id": "locked",
+            "identity_class": "locked",
+            "name": "locked",
+            "persona": "mutable",
+            "role": "mutable"
+          },
+          "name": "Mara",
+          "origin_story": "",
+          "persona": "Research assistant. Use the permitted workspace tools for requested file work.",
+          "policy_set_id": "policy:mara-report",
+          "preferred_adapter": "openai",
+          "preferred_model": "gpt-4o",
+          "relationship_graph_id": "graph:mara-report",
+          "role": "",
+          "schema_version": "1.0.0",
+          "skill_pack_ids": [],
+          "status": "active",
+          "system_prompt": "",
+          "tagline": "",
+          "tags": [],
+          "traits": [],
+          "updated_at": "2026-12-11T03:10:42.143638+00:00",
+          "version": "1.0.0",
+          "version_history": [
+            {
+              "branch": null,
+              "changelog": "Initial creation",
+              "created_at": "2026-12-11T03:10:42.143666+00:00",
+              "fingerprint": "1527146af77fa29f",
+              "version": "1.0.0"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "schema_version": 2,
+  "sha256": "340c9a0013df88de3a193d125bd68604415dba30ccd0f98a1263646dd2c3e370"
+}

@@ -1,0 +1,11 @@
+test_identical_words_distinct_events (__main__.ReferenceTests.test_identical_words_distinct_events) ... ok
+test_reordering (__main__.ReferenceTests.test_reordering) ... ok
+test_report_scorer (__main__.ReferenceTests.test_report_scorer) ... ok
+test_same_speaker_different_message (__main__.ReferenceTests.test_same_speaker_different_message) ... ok
+test_target_changed (__main__.ReferenceTests.test_target_changed) ... ok
+test_wrong_speaker_same_words (__main__.ReferenceTests.test_wrong_speaker_same_words) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.149s
+
+OK

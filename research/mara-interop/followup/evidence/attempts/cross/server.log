@@ -1,0 +1,17 @@
+2026-12-11T02:28:01.166Z [INFO] server: Open-file limit 1048576 (hard 1048576)
+2026-12-11T02:28:01.167Z [INFO] ouroboros.server_entrypoint: Interpreter switch interval 1.0 ms
+2026-12-11T02:28:01.167Z [INFO] ouroboros.server_entrypoint: Garbage collector thresholds (20000, 10, 10)
+2026-12-11T02:28:02.070Z [WARNING] ouroboros.review_pool_migration: settings: the factory review rows wait for Main: no factory reviewer row can be derived: access is configured, but Main (OUROBOROS_MODEL) is no model of a configured connection (several providers, or several keys of one, and none chosen) — set OUROBOROS_MODEL to one (for example openai::…, openai@<name>::…, anthropic::… or openai-compatible::…) or mark reviewers in Settings → Agents. Serving connections: openai-compatible.
+2026-12-11T02:28:02.156Z [INFO] server: Starting Ouroboros server on 127.0.0.1:18784
+2026-12-11T02:28:02.741Z [INFO] ouroboros.server_web: Main interface: builtin
+2026-12-11T02:28:03.736Z [WARNING] ouroboros.node_runtime: Playwright in this child has no reviewed Node (Node 24.22.3 is not prepared yet); its driver path /experiment/data/state/cx/node/24.22.3-linux-x64.g-061ec3e30621-00000000/node-standalone/bin/node becomes valid once the boot step, an acting consumer or a browser tool call outside read-only work prepares it. Set PLAYWRIGHT_NODEJS_PATH to choose one.
+2026-12-11T02:28:10.927Z [WARNING] server: The pinned Node for Playwright's driver was not prepared: managed Node download failed: ConnectError: [Errno -3] Temporary failure in name resolution
+2026-12-11T02:28:12.237Z [INFO] server: Dialogue ready: owner messages are accepted.
+2026-12-11T02:28:12.999Z [INFO] server: Host Service API listening on 127.0.0.1:8767
+2026-12-11T02:28:13.082Z [INFO] ouroboros.peer_door: Peer letters door listening on /experiment/data/state/peer/door.sock
+2026-12-11T02:28:16.695Z [INFO] server: Server shutting down...
+2026-12-11T02:28:18.822Z [INFO] supervisor.queue_publication: Queue snapshot not published (reason=server_shutdown): no supervisor queue in this process
+2026-12-11T02:28:19.236Z [WARNING] supervisor.git_ops: HEAD is detached at 06b34e247984 and no remote release line (*/ouroboros) contains it; not creating branch 'ouroboros'. Run `git switch -c <new-branch> HEAD (unused name), or git switch ouroboros (existing branch)` at the HEAD you mean if this is deliberate.
+2026-12-11T02:28:19.242Z [WARNING] supervisor.git_ops: Failed to check local tag v7.13.3: this server generation's stop has begun: command admission is closed
+2026-12-11T02:28:19.286Z [INFO] server: Local-dev server start detected — skipping bootstrap git reset.
+2026-12-11T02:28:19.298Z [ERROR] server: Supervisor bootstrap failed: Failed local-dev deps sync: CommandAdmissionClosed("this server generation's stop has begun: command admission is closed")

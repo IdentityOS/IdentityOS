@@ -1,0 +1,8 @@
+# Acknowledgments
+
+## Mara interoperability and resilience research
+
+- Anton Razzhigaev and the Ouroboros contributors, [Ouroboros](https://github.com/razzant/ouroboros/tree/06b34e2479846de1d1a5bb360582d023d98a89b4), revision `06b34e2479846de1d1a5bb360582d023d98a89b4`, MIT. The research bridge is an independent adapter using the unmodified checkout's dialogue and Chronicle API implementations. Its synthetic evidence archives the pinned `BIBLE.md` as verbatim data; see [`OUROBOROS-LICENSE`](research/mara-interop/OUROBOROS-LICENSE) for the original license and copyright notice. The project and discussion informed the work; no endorsement or partnership is implied.
+- Prahlad G. Menon, [soul.py](https://github.com/menonpg/soul.py) and [*Persistent Identity in AI Agents: A Multi-Anchor Architecture for Resilient Memory and Continuity*](https://arxiv.org/abs/2604.09588v1), arXiv v1. Research inspiration for redundancy and continuity under partial memory failure; no implementation reused.
+- Joon Sung Park et al., [*Generative Agents*](https://arxiv.org/abs/2304.03442v2), arXiv v2; Di Wu et al., [*LongMemEval*](https://arxiv.org/abs/2410.10813v2), arXiv v2. Research precedents for ablation and testing updated knowledge and abstention. Independent tasks and implementation.
+- Charles Packer et al., [*MemGPT*](https://arxiv.org/abs/2310.08560v2), arXiv v2; Adyasha Maharana et al., [*LoCoMo*](https://arxiv.org/abs/2402.17753v1), arXiv v1; Letta, [legacy AgentFile documentation](https://docs.letta.com/v1-sdk/concepts/agent-file/) (consulted December 2026). Related work reviewed for comparison; no implementation or data reused.

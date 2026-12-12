@@ -1,0 +1,7 @@
+error: HTTP 400: memory_mode=shared is not allowed for external workspaces; use forked or empty
+Traceback (most recent call last):
+  File "/driver/ourorun.py", line 234, in <module>
+    worker()
+  File "/driver/ourorun.py", line 147, in worker
+    raise RuntimeError(f"Ouroboros native CLI returned {result.returncode}")
+RuntimeError: Ouroboros native CLI returned 2

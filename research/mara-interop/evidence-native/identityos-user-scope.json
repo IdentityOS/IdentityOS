@@ -1,0 +1,15 @@
+{
+  "owner_scope_read": true,
+  "outsider_scope_read": false,
+  "archive_contains_private_plaintext": true,
+  "artifact_deleted": true,
+  "scope": "IdentityOS user-scoped MemoryFragment lookup; caller labels are not authentication",
+  "capability_reauthorization": {
+    "source_write": true,
+    "install_not_carried": true,
+    "grant_not_carried": true,
+    "denied_after_reinstall": "permission_denied",
+    "write_after_new_grant": true,
+    "denied_after_revocation": "permission_denied"
+  }
+}

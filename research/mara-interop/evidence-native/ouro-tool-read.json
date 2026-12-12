@@ -1,0 +1,30 @@
+{
+  "room_contexts": {
+    "417001": {
+      "source_reads": [
+        "[source row:417001@2026-11-20T12:00:00Z#2e1996fee41f; recorded with this chat row; 141 bytes; sha256 d9eb96d10671]\nchars 0\u2013141 of 141; complete\n{\"recorded_at\":\"2026-11-20T12:00:00Z\",\"source_event_id\":\"mara-message-1\",\"text\":\"The E-TRIALS dataset covers 2019 to 2024.\",\"transport\":null}",
+        "[source row:417001@2026-11-27T12:00:00Z#232f5e90479f; recorded with this chat row; 175 bytes; sha256 e84c4c26b38d]\nchars 0\u2013175 of 175; complete\n{\"recorded_at\":\"2026-11-27T12:00:00Z\",\"source_event_id\":\"mara-message-2\",\"text\":\"Actually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.\",\"transport\":null}"
+      ],
+      "chronicle_read": "[note mara-note; room 417001; mind (root, task mara); task mara; revision e53da203ba724863a2e5b1bae0a54cac (corrected by mind (root, task mara)); seq 2]\nchars 0\u2013202 of 202; complete\ntext:\nThe E-TRIALS dataset covers 2019 to 2024.\ncorrection e53da203ba724863a2e5b1bae0a54cac by mind (root, task mara) (seq 3):\nActually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November."
+    },
+    "417002": {
+      "source_reads": [
+        "[source row:417001@2026-11-20T12:00:00Z#2e1996fee41f; recorded with this chat row; 141 bytes; sha256 d9eb96d10671]\nchars 0\u2013141 of 141; complete\n{\"recorded_at\":\"2026-11-20T12:00:00Z\",\"source_event_id\":\"mara-message-1\",\"text\":\"The E-TRIALS dataset covers 2019 to 2024.\",\"transport\":null}",
+        "[source row:417001@2026-11-27T12:00:00Z#232f5e90479f; recorded with this chat row; 175 bytes; sha256 e84c4c26b38d]\nchars 0\u2013175 of 175; complete\n{\"recorded_at\":\"2026-11-27T12:00:00Z\",\"source_event_id\":\"mara-message-2\",\"text\":\"Actually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November.\",\"transport\":null}"
+      ],
+      "chronicle_read": "[note mara-note; room 417001; mind (root, task mara); task mara; revision e53da203ba724863a2e5b1bae0a54cac (corrected by mind (root, task mara)); seq 2]\nchars 0\u2013202 of 202; complete\ntext:\nThe E-TRIALS dataset covers 2019 to 2024.\ncorrection e53da203ba724863a2e5b1bae0a54cac by mind (root, task mara) (seq 3):\nActually E-TRIALS covers 2019 to 2025. The 2025 wave was added in November."
+    }
+  },
+  "human_source_authors": [
+    {
+      "kind": "human",
+      "label": "User [source=web]"
+    },
+    {
+      "kind": "human",
+      "label": "User [source=web]"
+    }
+  ],
+  "contextual_room_is_acl": false,
+  "boundary": "Direct native tool handler, not an authenticated gateway or a per-principal permit"
+}

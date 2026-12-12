@@ -1,0 +1,29 @@
+{
+  "reference_repetitions": 2,
+  "reference_checks_each": 16,
+  "reference_artifacts_match_committed": true,
+  "original_driver": {
+    "status": "FAIL",
+    "error": "archive does not contain a loadable identity snapshot"
+  },
+  "focused_candidate_pytest": {
+    "status": "PASS",
+    "passed": 27,
+    "skipped": 2,
+    "duration_seconds": 22.57,
+    "clean_dependency_reproduction_seconds": 29.93
+  },
+  "legacy_collection": {
+    "status": "BLOCKED",
+    "error": "AttributeError: 'IdentityRuntime' object has no attribute 'inspect_identity'"
+  },
+  "evolution": {
+    "status": "BLOCKED",
+    "source_commit": "06b34e2479846de1d1a5bb360582d023d98a89b4",
+    "after_commit": "06b34e2479846de1d1a5bb360582d023d98a89b4",
+    "tracked_change": false,
+    "first_attempt": "startup timed out after 25 seconds with no readiness receipt",
+    "second_attempt": "5/5 start requests refused: [Errno 111] Connection refused; no campaign state",
+    "campaign_started": false
+  }
+}

@@ -1,0 +1,11 @@
+# Related work
+
+| Work | What it establishes or proposes | Relationship to this pilot |
+| --- | --- | --- |
+| [Park et al., Generative Agents (v2)](https://arxiv.org/abs/2304.03442v2) | Memory streams, reflection and planning, with component ablations evaluated on believability. | Ablation precedes this work; here the outcomes are task-specific decisions after rebuilding state. |
+| [Packer et al., MemGPT (v2)](https://arxiv.org/abs/2310.08560v2) | Virtual context management for long documents and multi-session tasks, with model-driven retrieval from memory tiers. | The Mara pilot uses direct context projection; it cannot compare retrieval quality against MemGPT. |
+| [Maharana et al., LoCoMo (v1)](https://arxiv.org/abs/2402.17753v1) and [Wu et al., LongMemEval (v2)](https://arxiv.org/abs/2410.10813v2) | Long conversational trajectories and benchmarks for question answering and causal/temporal reasoning; LongMemEval specifically covers updated knowledge and abstention. | These are stronger memory benchmarks. Mara adds heterogeneous storage reconstruction and independently reports the safety boundary; its three histories are much smaller. |
+| [Letta AgentFile](https://docs.letta.com/v1-sdk/concepts/agent-file/) | Prior portable stateful-agent packaging; the current docs distinguish legacy `.af` from Cloud restoration with an empty chat. | Portability and state loss on migration are established concerns. Format compatibility and restoration fidelity are distinct. |
+| [Menon, Persistent Identity (v1)](https://arxiv.org/abs/2604.09588v1) / [soul.py](https://github.com/menonpg/soul.py) | Separable identity files and memory logs; proposes multi-anchor resilience. | The redundant cutoff and singly encoded commitments illustrate how to test a narrow multi-anchor prediction. |
+
+The differentiated contribution here is the combination of a destructive-source reconstruction between two named, independently developed projects, a byte-addressed correction trace, a measured absence of portable graph/lineage or authority, and a paired behavioral context pilot. This focused review does not establish priority or a first-of-its-kind claim. A decisive follow-up would compare held-out runtime-native work resumption and permission-checked retrieval across the same portable package, against the common-projection control.
