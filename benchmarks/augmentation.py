@@ -79,7 +79,7 @@ def model_digest(model: str) -> str:
 
 def _harness_tools(registry, identity_id):
     """Tools the harness offers, using the same authoritative catalog."""
-    return registry.tool_catalog(identity_id, limit=2)
+    return registry.tool_catalog(identity_id)
 
 
 def run_harness(case: dict, client, model: str, root: Path, timeout: int,
@@ -91,8 +91,9 @@ def run_harness(case: dict, client, model: str, root: Path, timeout: int,
     """
     from core.capabilities import CapabilityRegistry
     from core.capabilities.contracts import recover_unambiguous_tool_envelope
+    from runtime.persistence import JSONFileBackend
 
-    registry = CapabilityRegistry()
+    registry = CapabilityRegistry(JSONFileBackend(str(root / "harness-store")))
     for capability in ("calc", "file_tools"):
         registry.install("harness", capability, config={"allowed_roots": [str(workspace)]})
     registry.grant("harness", "file_tools", "filesystem:write")
