@@ -126,8 +126,10 @@ def worker(model):
     profile = os.environ.get("MODE_CONTEXT", "legacy")
     actions = os.environ.get("MODE_ACTION", "0") == "1"
     max_context = int(os.environ.get("MODE_MAX_CONTEXT", "600"))
+    max_bytes = int(os.environ.get("MODE_MAX_BYTES", "0")) or None
     rt = IdentityRuntime(storage=store, adapter=adapter, max_context_tokens=max_context,
-                         compact_context=profile == "compact", action_protocol=actions)
+                         compact_context=profile == "compact", action_protocol=actions,
+                         max_initial_context_bytes=max_bytes)
     try:
         rt.register(create_identity(
             name="Reliability Lab", identity_id="lab",
@@ -160,7 +162,8 @@ def worker(model):
         rt.shutdown()
 
 
-def run(repo, output, seeds, model, profile="legacy", actions=False, max_context=600):
+def run(repo, output, seeds, model, profile="legacy", actions=False, max_context=600,
+        max_bytes=0):
     with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=10) as response:
         models = {item["name"]: item["digest"] for item in json.load(response)["models"]}
     if models.get(model) != MODELS[model]:
@@ -170,7 +173,8 @@ def run(repo, output, seeds, model, profile="legacy", actions=False, max_context
     append(output / "manifest.jsonl", dict(repo=revision, model=model, model_digest=MODELS[model],
                                          seeds=seeds, context_profile=profile,
                                          action_protocol=actions,
-                                         max_context_tokens=max_context))
+                                         max_context_tokens=max_context,
+                                         max_initial_context_bytes=max_bytes))
     with tempfile.TemporaryDirectory(prefix="idos-reports-") as tmp:
         root = Path(tmp)
         relay = root / "relay"
@@ -199,6 +203,7 @@ def run(repo, output, seeds, model, profile="legacy", actions=False, max_context
                         "--setenv", "MODE_CONTEXT", profile,
                         "--setenv", "MODE_ACTION", "1" if actions else "0",
                         "--setenv", "MODE_MAX_CONTEXT", str(max_context),
+                        "--setenv", "MODE_MAX_BYTES", str(max_bytes),
                     ]
                     for name in ("adapters", "core", "runtime", "identityos", "identity_graph"):
                         cmd += ["--ro-bind", str(repo / name), f"/code/{name}"]
@@ -221,7 +226,10 @@ def run(repo, output, seeds, model, profile="legacy", actions=False, max_context
                     if actual is not None:
                         (evidence / "completed-report.csv").write_bytes(actual)
                     generation = sum(r["kind"] == "provider" and r["status"] == 200 for r in events)
-                    visible = any("## Past Conversations" in r["text"] for r in events if r["kind"] == "context")
+                    visible = any(
+                        "Finish the report: call filesystem__read_file" in r["text"]
+                        for r in events if r["kind"] == "context"
+                    )
                     isolated = all("FOREIGN_SCOPE_CANARY" not in r["text"] for r in events if r["kind"] == "context")
                     verified_csv = actual is not None and csv_rows(actual) == csv_rows(draft.encode())
                     passed = bool(generation and verified_csv and after == draft.encode() and isolated)
@@ -248,9 +256,12 @@ if __name__ == "__main__":
     parser.add_argument("--context-profile", choices=("legacy", "compact"), default="legacy")
     parser.add_argument("--action-protocol", action="store_true")
     parser.add_argument("--max-context-tokens", type=int, default=600)
+    parser.add_argument("--max-initial-bytes", type=int, default=0,
+                        help="Compact-mode first-request byte guard; 0 uses 4x context tokens.")
     args = parser.parse_args()
     if args.worker:
         worker(args.model)
     else:
         run(args.repo.resolve(), args.out.resolve(), args.seeds, args.model,
-            args.context_profile, args.action_protocol, args.max_context_tokens)
+            args.context_profile, args.action_protocol, args.max_context_tokens,
+            args.max_initial_bytes)

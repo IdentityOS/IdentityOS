@@ -178,6 +178,10 @@ class MemoryStats:
 # ─── MemoryStore ──────────────────────────────────────────────────────────────
 
 # Lexical retrieval is intentionally not described as semantic embedding search.
+# Upper bound on records scored for one query. Lookup starts from the rarest
+# query terms, so this bounds the hot path without scanning the corpus.
+_CANDIDATE_CAP = 2000
+
 _QUERY_STOPWORDS = frozenset("a an the i me my you your is are was were be been to of in on at for from with and or it this that what which who how do does did can could would should please tell about".split())
 
 
@@ -398,9 +402,29 @@ class MemoryStore:
             return []
         self._ensure_index()
         scoring_terms = expand_query_terms(terms)
+        # Candidate generation is bounded: rarest terms are expanded first so a
+        # token present in most records cannot force a corpus-wide scan. All
+        # query terms still score the resulting candidates; only lookup is
+        # narrowed. The cap is independent of corpus size.
+        posting = {token: self._index.get(token, ()) for token in scoring_terms}
+        common = max(64, int(len(self._fragments) * 0.2))
+        large: list = []
         candidates: set[str] = set()
-        for token in scoring_terms:
-            candidates.update(self._index.get(token, ()))
+        for token in sorted(posting, key=lambda item: len(posting[item])):
+            bucket = posting[token]
+            if not bucket:
+                continue
+            if len(bucket) > common:
+                # A token in >20% of records cannot discriminate; keep it as a
+                # last-resort fallback but never let it force a corpus scan.
+                large.append(bucket)
+                continue
+            candidates.update(bucket)
+            if len(candidates) >= _CANDIDATE_CAP:
+                break
+        if not candidates and large:
+            smallest = min(large, key=len)
+            candidates = set(sorted(smallest)[:_CANDIDATE_CAP])
         frags = [self._fragments[fid] for fid in candidates if fid in self._fragments]
         if identity_id:
             frags = [f for f in frags if f.identity_id == identity_id]

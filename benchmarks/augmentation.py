@@ -20,6 +20,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 FAMILIES = ("arithmetic", "recall", "correction", "restart", "unknown", "file")
+# Diagnostic conditions, from least to most augmentation. Names are stable and
+# appear verbatim in every pair record and in the manifest.
+ARMS = ("bare", "harness", "idos", "idos_compact", "idos_augmented")
+ARM_PROFILE = {"idos": ("legacy", False), "idos_compact": ("compact", False),
+               "idos_augmented": ("compact", True)}
 SYSTEM = "Answer the user accurately and concisely. If you do not know, say UNKNOWN. Follow the requested output format."
 HOST = "http://127.0.0.1:11434"
 FOOTER = "\n\n---\n📊 **Evidence Sources**"
@@ -72,6 +77,74 @@ def model_digest(model: str) -> str:
     raise RuntimeError(f"Exact model tag {model!r} unavailable in local Ollama; specify tag shown by ollama list")
 
 
+def _harness_tools(registry, identity_id):
+    """Tools the harness offers, using the same authoritative catalog."""
+    return registry.tool_catalog(identity_id, limit=2)
+
+
+def run_harness(case: dict, client, model: str, root: Path, timeout: int,
+                workspace: Path) -> tuple[list[str], list[dict], list[float], str]:
+    """Tool interface only: no identity, memory, goals, policy or context.
+
+    Execution flows through the same capability registry the runtime uses, so a
+    harness success is a real file effect rather than a simulated one.
+    """
+    from core.capabilities import CapabilityRegistry
+    from core.capabilities.contracts import recover_unambiguous_tool_envelope
+
+    registry = CapabilityRegistry()
+    for capability in ("calc", "file_tools"):
+        registry.install("harness", capability, config={"allowed_roots": [str(workspace)]})
+    registry.grant("harness", "file_tools", "filesystem:write")
+    tools, tool_map = _harness_tools(registry, "harness")
+
+    messages = [{"role": "system", "content": SYSTEM}]
+    outputs, calls, stages = [], [], []
+    for prompt in case["setup"] + [case["question"]]:
+        messages.append({"role": "user", "content": prompt})
+        started = time.monotonic()
+        for _ in range(3):
+            result = client.chat.completions.create(
+                model=model, messages=messages, temperature=0, max_tokens=128,
+                tools=tools or None, tool_choice="auto" if tools else None,
+                extra_body={"think": False},
+            )
+            calls.append({"status": 200, "usage": getattr(result, "usage", None) and
+                          (result.usage.model_dump() if hasattr(result.usage, "model_dump") else None)})
+            message = result.choices[0].message
+            tool_calls = getattr(message, "tool_calls", None) or []
+            if not tool_calls:
+                outputs.append(message.content or "")
+                messages.append({"role": "assistant", "content": message.content or ""})
+                break
+            messages.append({"role": "assistant", "content": message.content or "",
+                             "tool_calls": [call.model_dump() for call in tool_calls]})
+            for call in tool_calls:
+                name = tool_map.get(call.function.name)
+                try:
+                    args = json.loads(call.function.arguments or "{}")
+                except ValueError:
+                    args = {}
+                if name is None or not isinstance(args, dict):
+                    payload = json.dumps({"error": "unknown tool or invalid arguments"})
+                else:
+                    skill = registry.get_skill("harness", name)
+                    params = (recover_unambiguous_tool_envelope(skill.input_schema, args, name)
+                              if skill else args)
+                    try:
+                        value = registry.call("harness", name, **params)
+                        data = getattr(value, "data", value)
+                        payload = json.dumps({"ok": bool(getattr(value, "success", True)), "data": data},
+                                             default=str)
+                    except Exception as exc:  # harness must report, never hide, a failed call
+                        payload = json.dumps({"error": f"{type(exc).__name__}: {exc}"})
+                messages.append({"role": "tool", "tool_call_id": call.id, "content": payload})
+        else:
+            outputs.append("")
+        stages.append(time.monotonic() - started)
+    return outputs, calls, stages, outputs[-1]
+
+
 def run_arm(case: dict, arm: str, model: str, root: Path, timeout: int,
             context_profile: str = "legacy") -> dict:
     import httpx
@@ -102,7 +175,7 @@ def run_arm(case: dict, arm: str, model: str, root: Path, timeout: int,
         messages.append({"role": "assistant", "content": text})
         return text
 
-    def runtime(client, fresh):
+    def runtime(client, fresh, profile="legacy", actions=False):
         import core.capabilities
         from core.identity import IdentitySpec
         from runtime.orchestrator import IdentityRuntime
@@ -114,7 +187,8 @@ def run_arm(case: dict, arm: str, model: str, root: Path, timeout: int,
         adapter._client = client
         instance = IdentityRuntime(adapter=adapter, storage=JSONFileBackend(str(root / "store")),
                                    max_context_tokens=1024, max_tools_per_request=2,
-                                   compact_context=context_profile == "compact")
+                                   compact_context=profile == "compact",
+                                   action_protocol=actions)
         # Fixed runtime only. No autonomous code/capability evolution during measurement.
         instance.prometheus = None
         if fresh:
@@ -134,14 +208,18 @@ def run_arm(case: dict, arm: str, model: str, root: Path, timeout: int,
         with httpx.Client(timeout=timeout, event_hooks={"response": [observe]}, trust_env=False) as http:
             with OpenAI(api_key="local", base_url=HOST + "/v1", timeout=timeout,
                         max_retries=0, http_client=http) as client:
-                if arm == "idos":
+                if arm == "harness":
+                    outputs, calls, stages, output = run_harness(
+                        case, client, model, root, timeout, workspace)
+                elif arm.startswith("idos"):
+                    profile, actions = ARM_PROFILE[arm]
                     from runtime.orchestrator import InteractionRequest
-                    rt = runtime(client, True)
+                    rt = runtime(client, True, profile, actions)
                     for j, prompt in enumerate(case["setup"] + [case["question"]]):
                         if j == len(case["setup"]) and case["restart"]:
                             rt.shutdown()
                             rt = None
-                            rt = runtime(client, False)
+                            rt = runtime(client, False, profile, actions)
                         t = time.monotonic()
                         response = rt.process(InteractionRequest(identity_id="bench", user_id="synthetic-user",
                             session_id="after" if case["restart"] and j == len(case["setup"]) else "before",
@@ -189,8 +267,9 @@ def percentile(values, fraction):
     return sorted(values)[max(0, math.ceil(len(values) * fraction) - 1)]
 
 
-def paired_summary(records, control="bare"):
-    pairs = [(r["arms"][control], r["arms"]["idos"]) for r in records if control in r["arms"]]
+def paired_summary(records, control="bare", treatment="idos"):
+    pairs = [(r["arms"][control], r["arms"][treatment]) for r in records
+             if control in r["arms"] and treatment in r["arms"]]
     if not pairs:
         return {"n": 0}
     wins = sum(not a["success"] and b["success"] for a,b in pairs)
@@ -203,12 +282,13 @@ def paired_summary(records, control="bare"):
     deltas = [int(b["success"])-int(a["success"]) for a,b in pairs]
     rng = random.Random(0)
     samples = sorted(sum(rng.choices(deltas, k=n))/n for _ in range(4000))
-    result = {"n": n, "bare_success": both+losses, "idos_success": both+wins,
+    result = {"n": n, "control": control, "treatment": treatment,
+              "control_success": both+losses, "treatment_success": both+wins,
               "wins": wins, "losses": losses, "both_pass": both,
               "both_fail": n-wins-losses-both, "delta_pp": 100*(wins-losses)/n,
               "case_bootstrap_ci95_pp": [100*percentile(samples, .025), 100*percentile(samples, .975)],
               "mcnemar_exact_p_exploratory": p, "arm_metrics": {}}
-    for index, name in enumerate((control, "idos")):
+    for index, name in enumerate((control, treatment)):
         group = [pair[index] for pair in pairs]
         times = [x["seconds"] for x in group]
         successes = sum(x["success"] for x in group)
@@ -233,15 +313,24 @@ def analyze(path):
         key = row["case_id"]
         if key in seen or key not in expected or row["family"] != expected[key]["family"]:
             raise ValueError("duplicate or foreign case record")
-        if set(row["arms"]) != ({"bare","idos","transcript"} if expected[key]["restart"] else {"bare","idos"}):
+        required = set(ARMS) | ({"transcript"} if expected[key]["restart"] else set())
+        if set(row["arms"]) != required:
             raise ValueError("incomplete or unexpected arms")
         if row["model_digest"] != manifest["model_digest"]:
             raise ValueError("mismatched model digest")
         seen.add(key)
     return {"planned": len(expected), "completed": len(records), "complete": len(records)==len(expected),
             "model": manifest["model"], "model_digest": manifest["model_digest"],
-            "overall": paired_summary(records),
-            "categories": {f: paired_summary([r for r in records if r["family"]==f]) for f in FAMILIES},
+            "comparisons": {
+                "bare_to_harness": paired_summary(records, "bare", "harness"),
+                "bare_to_standard": paired_summary(records, "bare", "idos"),
+                "bare_to_compact": paired_summary(records, "bare", "idos_compact"),
+                "bare_to_augmented": paired_summary(records, "bare", "idos_augmented"),
+                "standard_to_compact": paired_summary(records, "idos", "idos_compact"),
+                "compact_to_augmented": paired_summary(records, "idos_compact", "idos_augmented"),
+            },
+            "categories": {f: paired_summary([r for r in records if r["family"]==f], "bare", "idos_augmented")
+                           for f in FAMILIES},
             "restart_transcript_control": paired_summary([r for r in records if r["family"]=="restart"], "transcript")}
 
 
@@ -270,6 +359,8 @@ def main():
         manifest = dict(model=args.model, model_digest=digest, commit=revision, seed=args.seed,
                         per_family=args.per_family, timeout=args.timeout, cases=cases(args.seed,args.per_family),
                         configuration={"host": HOST, "max_output_tokens":128, "idos_context_tokens":1024,
+                                       "arms": list(ARMS),
+                                       "arm_profiles": {k: list(v) for k, v in ARM_PROFILE.items()},
                                        "context_profile":args.context_profile,
                                        "idos_tool_rounds":2,"think":False,"temperature":0,"evolution":False,
                                        "restart":"new runtime instance, same process"})
@@ -286,7 +377,7 @@ def main():
         for case in todo[:args.batch]:
             if model_digest(args.model) != digest:
                 raise RuntimeError("model tag changed during experiment")
-            order = ["bare","idos"] + (["transcript"] if case["restart"] else [])
+            order = list(ARMS) + (["transcript"] if case["restart"] else [])
             random.Random(f"{args.seed}:{case['id']}").shuffle(order)
             arms = {}
             with tempfile.TemporaryDirectory(prefix="idos-augmentation-") as tmp:
