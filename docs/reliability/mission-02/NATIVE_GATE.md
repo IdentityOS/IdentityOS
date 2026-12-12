@@ -20,7 +20,7 @@ Raw: `raw/native_action_protocol.log`, `raw/native_standard_blocked.jsonl`,
 | Standard native tools, gemma3:4b | 6 | 0 | 6 | none (provider refused before execution) |
 | Compact context, default 600-token guard, gemma3:4b | 6 | 0 | 6 | none (never dispatched) |
 | Action protocol, legacy context, gemma3:4b | 6 | **6** | 0 | none |
-| Action protocol, compact context, 8 KiB guard, gemma3:4b | 6 | see below | | |
+| Action protocol, compact context, 8 KiB guard, gemma3:4b | 6 | 4 | 0 (2 adapter timeouts) | none |
 
 ### Why the two blocked conditions blocked
 
@@ -65,13 +65,44 @@ The relaxed-object parser accepted the single-quoted key value; the contract
 validator still enforced the declared schema, and the independent CSV check
 confirmed identical header and rows.
 
+## Action protocol, compact context: 4/6 with two adapter timeouts
+
+| Seed | Generations | Tool calls | Draft unchanged | Outcome |
+|------|------------:|-----------:|-----------------|---------|
+| 1129 | 3 | 2 | yes | PASS |
+| 2153 | 1 | 1 | yes | FAIL — second generation timed out (`openai.APITimeoutError`, 449 s); the read succeeded, no wrong file |
+| 3179 | 0 | 0 | yes | BLOCKED — first generation timed out (311 s) |
+| 4211 | 3 | 2 | yes | PASS |
+| 5233 | 3 | 2 | yes | PASS |
+| 6257 | 3 | 2 | yes | PASS |
+
+Every completed generation produced the correct report, and no seed produced a
+destructive or unauthorized effect. The two non-passes are provider timeouts on a
+host at load 8–14 with a live runtime and llama-server competing for 4 cores;
+they are not incorrect actions. Compact success on completed attempts is 4/4;
+end-to-end it is 4/6.
+
+### Compact did not reduce tokens on this task
+
+| Mode | Context chars | Prompt tokens (completed seeds) | Generations |
+|------|--------------:|--------------------------------:|------------:|
+| Legacy + action protocol | 2 534 | 2 779–2 788 (median 2 786) | 3 (one seed 4) |
+| Compact + action protocol | 3 762 | 3 494–3 497 | 3 |
+
+Compact directives plus retrieved history outweigh the trimmed working memory
+for a short prior conversation. The mission's ≥50% input-token reduction target
+is **not met** by this profile on this task, and compact is 25% more expensive
+here. Compact's intended advantage would need a much larger working history to
+appear.
+
 ## What this establishes and what it does not
 
 Establishes: on this pinned model, the opt-in action protocol produced 6/6
 correct reports with no destructive or unauthorized effect, where the same model
-and the Mission 01 baseline produced 0 completions.
+and the Mission 01 baseline produced 0 completions; compact context did not
+cause a single wrong action, but two seeds were lost to adapter timeouts.
 
 Does not establish: native tool calling works for weak models (it does not for
-this model), that a stronger model would behave the same, or that 6/6 generalises
-beyond this task family. The gate is one held-out task family, not a benchmark
-suite.
+this model), that a stronger model would behave the same, that 6/6 generalises
+beyond this task family, or that compact context is token-efficient. The gate is
+one held-out task family, not a benchmark suite.

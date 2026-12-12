@@ -42,8 +42,10 @@ executed command; classifications use only runtime-observed results.
 ## What worsened or remains weak
 
 * Compact context at the default 600-token setting cannot fit its own directives
-  plus tool schemas: every run blocked on a byte guard. The guard is honest but
-  the default is unusable for this task without an explicit budget.
+  plus tool schemas: every run blocked on a byte guard. With an explicit 8 KiB
+  guard it reached 4/6, but the two misses were adapter timeouts, not wrong
+  actions, and compact used **more** tokens than legacy on this short-history
+  task (3 494 vs 2 786 prompt tokens; 3 762 vs 2 534 context chars).
 * Absolute latency is poor on the measurement host (286–305 s per report seed);
   a live runtime and llama-server held ~3 cores with load average 11–14. Paired
   comparisons remain valid, absolute numbers do not transfer.
@@ -56,7 +58,7 @@ executed command; classifications use only runtime-observed results.
 
 | Objective | Status | Evidence |
 |-----------|--------|----------|
-| P0 native report harness, identical model/tasks across modes | PARTIALLY COMPLETE | standard and compact baseline modes measured as blocked; action protocol 6/6 |
+| P0 native report harness, identical model/tasks across modes | **VERIFIED COMPLETE** | one model and six identical seeds across standard (blocked by provider), compact default guard (blocked), legacy action protocol 6/6, compact action protocol 4/6 (2 timeouts) |
 | P0 general weak-model execution interface | PARTIALLY COMPLETE | action protocol, typed validation, deterministic parameter resolution, envelope recovery, bounded correction; no grammar-constrained decoding |
 | P0 acceptance gate ≥5/6 correct held-out reports | **VERIFIED COMPLETE** | 6/6 PASS, draft unchanged in all six, `NATIVE_GATE.md` |
 | P1 context compiler with indexed retrieval and budgeting | PARTIALLY COMPLETE | index, synonyms, bounded candidates, progressive linked evidence; byte budgeting not model-specific |
@@ -79,8 +81,9 @@ executed command; classifications use only runtime-observed results.
    four correctness boundaries: verified completion, principal binding, evidence
    ownership, restart recall.
 2. **What worsened?** Nothing regressed in the suite (0 failed). Compact at the
-   default guard is still unusable for tool tasks; latency under host load is
-   poor.
+   default guard is still unusable for tool tasks; compact increased token cost
+   on the measured task; latency under host load is poor and two compact seeds
+   were lost to adapter timeouts.
 3. **Defects found?** Twelve reproduced defects (D1–D12) and five open
    limitations (O1–O5) in `DEFECT_REGISTER.md`.
 4. **Repairs verified?** All twelve have a regression test that failed before the
@@ -90,17 +93,20 @@ executed command; classifications use only runtime-observed results.
    `llama3.2:1b`, `phi4-mini` and `qwen3:4b` were probed for protocol parsing but
    not gated across all six seeds; no gain is claimed for them.
 6. **Context, latency, memory deltas?** Retrieval p50 1609 → 0.12 ms and p95
-   2901 → 1.11 ms at 100k records; RSS 154 MB at 100k. Narrative prompt tokens
-   for the passing gate: median 2786 across calls, context 2534 characters.
-   Latency 286–305 s/seed under load 11–14; not a clean comparison.
+   2901 → 1.11 ms at 100k records; RSS 154 MB at 100k. Legacy action protocol:
+   median 2 786 prompt tokens, 2 534 context characters. Compact action
+   protocol: 3 494–3 497 prompt tokens, 3 762 context characters — larger, not
+   smaller. Latency 260–449 s/seed under load 8–14; not a clean comparison.
 7. **Weak-model reliability?** The protocol survives the observed malformed
    envelopes (tool object, relaxed object, bare single string, extra prose),
    rejects ambiguous or foreign actions, and never merged competing argument
-   sources. Held-out reports: 6/6.
+   sources. Held-out reports: 6/6 legacy, 4/6 compact (both compact misses were
+   adapter timeouts; 4/4 on completed generations).
 8. **Scientific unknowns?** Whether 6/6 generalises to other task families and
-   models; the real token cost under a tokenizer; the effect of compact context
-   on success (compact gate result below); whether 1M-record retrieval meets the
-   same latencies on adequate hardware.
+   models; the real token cost under each model's tokenizer; whether compact
+   would show a token advantage with a long working history (it did not with a
+   short one); whether 1M-record retrieval meets the same latencies on adequate
+   hardware.
 9. **Final SHA / PR status?** See `raw/PUSH.txt` and the PR description; CI green
    on the pushed commit; branch open, mergeable, not merged.
 10. **What runs without OpenCode tokens?** Every test command in `COMMANDS.md`,
