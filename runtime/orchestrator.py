@@ -240,6 +240,7 @@ class IdentityRuntime:
         storage=None,
         compact_context: bool = False,
         max_initial_context_bytes: Optional[int] = None,
+        action_protocol: bool = False,
     ):
         self.identity_store = IdentityStore()
         self.memory_store = MemoryStore()
@@ -256,6 +257,7 @@ class IdentityRuntime:
             else max(0, int(max_context_tokens)) * 4
         )
         self.max_tool_result_chars = max(256, int(max_tool_result_chars))
+        self.action_protocol = bool(action_protocol)
         self.max_tools_per_request = max(1, int(max_tools_per_request))
         self.motivation_engine = MotivationEngine()
         self.mutation_engine = IdentityMutationEngine(min_confidence=0.5)
@@ -1105,7 +1107,7 @@ class IdentityRuntime:
             try:
                 from core.capabilities.contracts import recover_unambiguous_tool_envelope
                 skill = self.capability_registry.get_skill(identity.id, skill_name)
-                params = recover_unambiguous_tool_envelope(skill.input_schema, args) if skill else args
+                params = recover_unambiguous_tool_envelope(skill.input_schema, args, skill_name) if skill else args
                 params = resolve_sensitive_parameters(params, merged_secrets, skill_name)
                 result = self.capability_registry.call(
                     identity.id,
@@ -1227,6 +1229,8 @@ class IdentityRuntime:
                 generate_kwargs["tools"] = _tool_defs
                 generate_kwargs["execute_tool"] = _execute_tool_call
                 generate_kwargs["tool_choice"] = "auto"
+                if getattr(self, "action_protocol", False):
+                    generate_kwargs["action_protocol"] = True
 
             if _grounding_snapshot is not None:
                 from adapters.contracts import options

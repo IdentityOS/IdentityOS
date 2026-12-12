@@ -452,6 +452,15 @@ class OpenAIAdapter(BaseAdapter):
     ) -> str:
         # Extract execute_tool from kwargs so it doesn't crash the OpenAI client API
         execute_tool = kwargs.pop("execute_tool", None)
+        # Opt-in compact text-action interface for models that cannot emit
+        # reliable native tool calls. Native calling remains the default.
+        requested_protocol = kwargs.pop("action_protocol", None)
+        if requested_protocol is None:
+            requested_protocol = bool(getattr(self, "action_protocol", False))
+        action_defs = None
+        if requested_protocol and execute_tool and kwargs.get("tools"):
+            action_defs = kwargs.pop("tools")
+            kwargs.pop("tool_choice", None)
         schema = kwargs.pop("_response_schema", None)
         budget = kwargs.pop("_generation_budget", None)
         deadline = _time.monotonic() + max(0.1, float(budget)) if budget is not None else None
@@ -465,8 +474,12 @@ class OpenAIAdapter(BaseAdapter):
                 kwargs["response_format"] = {"type": "json_object"}
         
         client = self._get_client()
+        system_content = context
+        if action_defs:
+            from core.action_protocol import render_action_protocol
+            system_content = f"{context}\n\n{render_action_protocol(action_defs)}"
         messages = [
-            {"role": "system", "content": context},
+            {"role": "system", "content": system_content},
             {"role": "user", "content": user_input},
         ]
         model = self.model or "gpt-4o"
@@ -707,6 +720,43 @@ class OpenAIAdapter(BaseAdapter):
                 continue
 
             content = message.content or ""
+            if action_defs and execute_tool:
+                from core.action_protocol import is_done, parse_action
+                parsed = parse_action(content, action_defs)
+                if parsed.action is not None:
+                    if tool_rounds >= self.max_tool_rounds:
+                        logger.warning(
+                            "Action requested after the tool budget was exhausted; "
+                            "returning explicit runtime evidence."
+                        )
+                        return _runtime_evidence_fallback(tool_evidence)
+                    result = execute_tool(parsed.action.name, parsed.action.arguments)
+                    tool_evidence.append((parsed.action.name, str(result)))
+                    messages.append({"role": "assistant", "content": content})
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            f"TOOL RESULT:\n{result}\n"
+                            "If the task is complete reply DONE; otherwise issue the next ACTION."
+                        ),
+                    })
+                    tool_rounds += 1
+                    continue
+                if parsed.attempted and tool_rounds < self.max_tool_rounds:
+                    messages.append({"role": "assistant", "content": content})
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            "Your ACTION could not be executed: "
+                            f"{parsed.error or 'invalid action'}. "
+                            "Reply with exactly one ACTION line using the listed fields, or DONE."
+                        ),
+                    })
+                    tool_rounds += 1
+                    continue
+                if is_done(content):
+                    return content
+                return content
             return content
 
         raise RuntimeError(

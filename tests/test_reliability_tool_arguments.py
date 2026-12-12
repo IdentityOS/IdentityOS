@@ -70,3 +70,32 @@ def test_native_tool_gateway_recovers_valid_wrapper_but_rejects_conflicting_path
     assert adapter.results[1]["path"] == str(output)
     assert source.read_text() == "original"
     assert output.read_text() == "safe"
+
+
+def test_openai_function_echo_is_recovered_only_for_the_selected_tool():
+    """Small models echo the OpenAI function object instead of flat args."""
+    inner = {"path": "report.csv", "content": "2025"}
+    echo = {"type": "function", "function": "filesystem__write_file", "parameters": inner}
+    assert recover_unambiguous_tool_envelope(
+        SCHEMA, echo, "filesystem__write_file"
+    ) == inner
+    # The dotted tool name is the same selected call.
+    assert recover_unambiguous_tool_envelope(
+        SCHEMA, {**echo, "function": "filesystem.write_file"}, "filesystem__write_file"
+    ) == inner
+    # A different operation is never substituted.
+    assert recover_unambiguous_tool_envelope(SCHEMA, echo, "filesystem__read_file") == echo
+    # An extra top-level key means two competing representations: keep untrusted input.
+    assert recover_unambiguous_tool_envelope(
+        SCHEMA, {**echo, "path": "draft.csv"}, "filesystem__write_file"
+    ) != inner
+    # A schema echo is not argument data.
+    schema_echo = {"type": "function", "function": "filesystem__write_file",
+                   "parameters": {"type": "object", "properties": SCHEMA["properties"]}}
+    assert recover_unambiguous_tool_envelope(
+        SCHEMA, schema_echo, "filesystem__write_file"
+    ) == schema_echo
+    # Invalid payloads stay invalid; the registry must reject them.
+    bad = {"type": "function", "function": "filesystem__write_file",
+           "parameters": {"path": "report.csv"}}
+    assert recover_unambiguous_tool_envelope(SCHEMA, bad, "filesystem__write_file") == bad
