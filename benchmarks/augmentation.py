@@ -189,7 +189,11 @@ def run_arm(case: dict, arm: str, model: str, root: Path, timeout: int,
         instance = IdentityRuntime(adapter=adapter, storage=JSONFileBackend(str(root / "store")),
                                    max_context_tokens=1024, max_tools_per_request=2,
                                    compact_context=profile == "compact",
-                                   action_protocol=actions)
+                                   action_protocol=actions,
+                                   # Compact measures serialized bytes against an
+                                   # explicit guard; 4x tokens is too small for
+                                   # directives plus tool schemas.
+                                   max_initial_context_bytes=(16384 if profile == "compact" else None))
         # Fixed runtime only. No autonomous code/capability evolution during measurement.
         instance.prometheus = None
         if fresh:
