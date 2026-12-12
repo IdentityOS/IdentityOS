@@ -1,0 +1,234 @@
+{
+  "case_id": "arithmetic-0000",
+  "family": "arithmetic",
+  "order": [
+    "bare",
+    "idos",
+    "idos_augmented",
+    "idos_compact",
+    "harness"
+  ],
+  "arms": {
+    "bare": {
+      "arm": "bare",
+      "success": false,
+      "seconds": 2.615328842002782,
+      "provider_calls": 1,
+      "token_usage": 64,
+      "provider_receipts": [
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 62,
+            "completion_tokens": 2,
+            "total_tokens": 64
+          }
+        }
+      ],
+      "turn_seconds": [
+        2.4899698779918253
+      ],
+      "outputs": [
+        "UNKNOWN"
+      ],
+      "capability_evidence": [],
+      "error": null,
+      "file_sha256": null,
+      "context_measurements": []
+    },
+    "idos": {
+      "arm": "idos",
+      "success": false,
+      "seconds": 44.366554057007306,
+      "provider_calls": 1,
+      "token_usage": 1253,
+      "provider_receipts": [
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 1212,
+            "completion_tokens": 41,
+            "total_tokens": 1253
+          }
+        }
+      ],
+      "turn_seconds": [
+        43.66230592801003
+      ],
+      "outputs": [
+        "{\"type\":\"function\",\"function\":{\"name\":\"calc__evaluate\",\"description\":\"Evaluate a mathematical expression safely\",\"parameters\":{\"type\":\"object\",\"required\":[\"expression\"],\"properties\":{\"expression\":{\"type\":\"string\"}}}}"
+      ],
+      "capability_evidence": [
+        []
+      ],
+      "error": null,
+      "file_sha256": null,
+      "context_measurements": [
+        {
+          "profile": "legacy",
+          "adapter_dispatched": true,
+          "system_utf8_bytes": 4252,
+          "user_utf8_bytes": 52,
+          "tools_serialized_bytes": 613,
+          "initial_envelope_bytes": 5079,
+          "budget_bytes": 0,
+          "over_budget": false,
+          "accounting": "pre_adapter_serialized_utf8_bytes",
+          "provider_tokens": null
+        }
+      ]
+    },
+    "idos_augmented": {
+      "arm": "idos_augmented",
+      "success": false,
+      "seconds": 28.726366147995577,
+      "provider_calls": 1,
+      "token_usage": 843,
+      "provider_receipts": [
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 824,
+            "completion_tokens": 19,
+            "total_tokens": 843
+          }
+        }
+      ],
+      "turn_seconds": [
+        28.414118963992223
+      ],
+      "outputs": [
+        "```\nevaluate {expression:string} 512 * 91 = 46288\n```"
+      ],
+      "capability_evidence": [
+        []
+      ],
+      "error": null,
+      "file_sha256": null,
+      "context_measurements": [
+        {
+          "profile": "compact",
+          "adapter_dispatched": true,
+          "system_utf8_bytes": 3231,
+          "user_utf8_bytes": 52,
+          "tools_serialized_bytes": 613,
+          "initial_envelope_bytes": 4045,
+          "budget_bytes": 16384,
+          "over_budget": false,
+          "accounting": "pre_adapter_serialized_utf8_bytes",
+          "provider_tokens": null
+        }
+      ]
+    },
+    "idos_compact": {
+      "arm": "idos_compact",
+      "success": false,
+      "seconds": 55.577470917007304,
+      "provider_calls": 2,
+      "token_usage": 1788,
+      "provider_receipts": [
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 929,
+            "completion_tokens": 20,
+            "total_tokens": 949
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 823,
+            "completion_tokens": 16,
+            "total_tokens": 839
+          }
+        }
+      ],
+      "turn_seconds": [
+        55.243578901005094
+      ],
+      "outputs": [
+        "The result of the calculation 512 times 91 is 46592.\n\n---\n\ud83d\udcca **Evidence Sources**\n  \u2713 `calc.evaluate` \u2014 verified (1.0) \u2014 10ms\n---"
+      ],
+      "capability_evidence": [
+        [
+          {
+            "capability": "calc",
+            "action": "calc.evaluate",
+            "success": true,
+            "confidence": 1.0,
+            "duration_ms": 10.016771993832663,
+            "error": null,
+            "detail": ""
+          }
+        ]
+      ],
+      "error": null,
+      "file_sha256": null,
+      "context_measurements": [
+        {
+          "profile": "compact",
+          "adapter_dispatched": true,
+          "system_utf8_bytes": 3231,
+          "user_utf8_bytes": 52,
+          "tools_serialized_bytes": 613,
+          "initial_envelope_bytes": 4045,
+          "budget_bytes": 16384,
+          "over_budget": false,
+          "accounting": "pre_adapter_serialized_utf8_bytes",
+          "provider_tokens": null
+        }
+      ]
+    },
+    "harness": {
+      "arm": "harness",
+      "success": false,
+      "seconds": 27.009410033002496,
+      "provider_calls": 3,
+      "token_usage": 856,
+      "provider_receipts": [
+        {
+          "status": 200,
+          "usage": {
+            "completion_tokens": 21,
+            "prompt_tokens": 436,
+            "total_tokens": 457,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": null
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "completion_tokens": 28,
+            "prompt_tokens": 149,
+            "total_tokens": 177,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": null
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "completion_tokens": 28,
+            "prompt_tokens": 194,
+            "total_tokens": 222,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": null
+          }
+        }
+      ],
+      "turn_seconds": [
+        26.85474257399619
+      ],
+      "outputs": [
+        ""
+      ],
+      "capability_evidence": [],
+      "error": null,
+      "file_sha256": null,
+      "context_measurements": []
+    }
+  },
+  "model_digest": "baf6a787fdffd633537aa2eb51cfd54cb93ff08e28040095462bb63daf552878"
+}

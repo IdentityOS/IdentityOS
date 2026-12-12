@@ -53,6 +53,11 @@ executed command; classifications use only runtime-observed results.
   tokens never force corpus expansion.
 * Token budgeting is still serialized-byte accounting, not model tokenizer
   accounting.
+* On the two measured augmentation cases (`llama3.2:1b`), every IdentityOS
+  condition made the model **worse** than bare: the bare model answered an
+  unknown question correctly in 199 tokens and 6 s, while the runtime arms used
+  843–5 024 tokens and failed. This is a two-case diagnostic, not a cohort, but
+  it is a measured regression, not an untested hypothesis.
 
 ## Objectives: honest classification
 
@@ -68,7 +73,7 @@ executed command; classifications use only runtime-observed results.
 | P1 principal durable work integration | **VERIFIED COMPLETE** | cherry-picked implementation plus 19-case acceptance matrix in the full suite |
 | P1 authenticated principal→user/identity binding | **VERIFIED COMPLETE** | spoofing, revocation-after-restart, grant non-resurrection tests |
 | P1 evidence-graph ownership and export | **VERIFIED COMPLETE** | resolved/refused/quarantined/tamper/restart cases |
-| P2 five-condition paired augmentation runner | PARTIALLY COMPLETE | runner and analysis implemented; measured diagnostic cohort not completed |
+| P2 five-condition paired augmentation runner | PARTIALLY COMPLETE | runner and analysis implemented; two paired cases measured, both negative for IdentityOS |
 | P2 preregistered resumable paired runner | PARTIALLY COMPLETE | seeds, random paired order, isolation, atomic resumable pairs implemented |
 | P2 performance targets (≥10 pp, ≥50% tokens, ≤2× latency) | **NOT ESTABLISHED** | no completed cohort; no model claim substituted |
 | P2 overhead reduction measurement | NOT MEASURED | host contention prevented a clean latency study |
@@ -91,7 +96,9 @@ executed command; classifications use only runtime-observed results.
 5. **Capability gain per model?** Measured for `gemma3:4b` only: 0/6 standard
    native (provider refuses tools) and 6/6 with the action protocol.
    `llama3.2:1b`, `phi4-mini` and `qwen3:4b` were probed for protocol parsing but
-   not gated across all six seeds; no gain is claimed for them.
+   not gated across all six seeds; no gain is claimed for them. In the two-case
+   augmentation diagnostic, `llama3.2:1b` did better bare than in any IdentityOS
+   condition.
 6. **Context, latency, memory deltas?** Retrieval p50 1609 → 0.12 ms and p95
    2901 → 1.11 ms at 100k records; RSS 154 MB at 100k. Legacy action protocol:
    median 2 786 prompt tokens, 2 534 context characters. Compact action
