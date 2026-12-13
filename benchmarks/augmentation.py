@@ -22,9 +22,9 @@ if str(ROOT) not in sys.path:
 FAMILIES = ("arithmetic", "recall", "correction", "restart", "unknown", "file")
 # Diagnostic conditions, from least to most augmentation. Names are stable and
 # appear verbatim in every pair record and in the manifest.
-ARMS = ("bare", "harness", "idos", "idos_compact", "idos_augmented")
+ARMS = ("bare", "harness", "idos", "idos_compact", "idos_augmented", "idos_adaptive")
 ARM_PROFILE = {"idos": ("legacy", False), "idos_compact": ("compact", False),
-               "idos_augmented": ("compact", True)}
+               "idos_augmented": ("compact", True), "idos_adaptive": ("compact", False)}
 SYSTEM = "Answer the user accurately and concisely. If you do not know, say UNKNOWN. Follow the requested output format."
 HOST = "http://127.0.0.1:11434"
 FOOTER = "\n\n---\n📊 **Evidence Sources**"
@@ -176,7 +176,7 @@ def run_arm(case: dict, arm: str, model: str, root: Path, timeout: int,
         messages.append({"role": "assistant", "content": text})
         return text
 
-    def runtime(client, fresh, profile="legacy", actions=False):
+    def runtime(client, fresh, profile="legacy", actions=False, adaptive=False):
         import core.capabilities
         from core.identity import IdentitySpec
         from runtime.orchestrator import IdentityRuntime
@@ -190,6 +190,7 @@ def run_arm(case: dict, arm: str, model: str, root: Path, timeout: int,
                                    max_context_tokens=1024, max_tools_per_request=2,
                                    compact_context=profile == "compact",
                                    action_protocol=actions,
+                                   augmentation="adaptive" if adaptive else "static",
                                    # Compact measures serialized bytes against an
                                    # explicit guard; 4x tokens is too small for
                                    # directives plus tool schemas.
@@ -218,13 +219,14 @@ def run_arm(case: dict, arm: str, model: str, root: Path, timeout: int,
                         case, client, model, root, timeout, workspace)
                 elif arm.startswith("idos"):
                     profile, actions = ARM_PROFILE[arm]
+                    adaptive = arm == "idos_adaptive"
                     from runtime.orchestrator import InteractionRequest
-                    rt = runtime(client, True, profile, actions)
+                    rt = runtime(client, True, profile, actions, adaptive)
                     for j, prompt in enumerate(case["setup"] + [case["question"]]):
                         if j == len(case["setup"]) and case["restart"]:
                             rt.shutdown()
                             rt = None
-                            rt = runtime(client, False, profile, actions)
+                            rt = runtime(client, False, profile, actions, adaptive)
                         t = time.monotonic()
                         response = rt.process(InteractionRequest(identity_id="bench", user_id="synthetic-user",
                             session_id="after" if case["restart"] and j == len(case["setup"]) else "before",
@@ -318,7 +320,7 @@ def analyze(path):
         key = row["case_id"]
         if key in seen or key not in expected or row["family"] != expected[key]["family"]:
             raise ValueError("duplicate or foreign case record")
-        required = set(ARMS) | ({"transcript"} if expected[key]["restart"] else set())
+        required = set(manifest["configuration"]["arms"]) | ({"transcript"} if expected[key]["restart"] else set())
         if set(row["arms"]) != required:
             raise ValueError("incomplete or unexpected arms")
         if row["model_digest"] != manifest["model_digest"]:
@@ -331,10 +333,12 @@ def analyze(path):
                 "bare_to_standard": paired_summary(records, "bare", "idos"),
                 "bare_to_compact": paired_summary(records, "bare", "idos_compact"),
                 "bare_to_augmented": paired_summary(records, "bare", "idos_augmented"),
+                "bare_to_adaptive": paired_summary(records, "bare", "idos_adaptive"),
                 "standard_to_compact": paired_summary(records, "idos", "idos_compact"),
                 "compact_to_augmented": paired_summary(records, "idos_compact", "idos_augmented"),
+                "compact_to_adaptive": paired_summary(records, "idos_compact", "idos_adaptive"),
             },
-            "categories": {f: paired_summary([r for r in records if r["family"]==f], "bare", "idos_augmented")
+            "categories": {f: paired_summary([r for r in records if r["family"]==f], "bare", "idos_adaptive")
                            for f in FAMILIES},
             "restart_transcript_control": paired_summary([r for r in records if r["family"]=="restart"], "transcript")}
 

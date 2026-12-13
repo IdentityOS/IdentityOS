@@ -242,6 +242,7 @@ class IdentityRuntime:
         compact_context: bool = False,
         max_initial_context_bytes: Optional[int] = None,
         action_protocol: bool = False,
+        augmentation: str = "static",
     ):
         self.identity_store = IdentityStore()
         self.memory_store = MemoryStore()
@@ -259,6 +260,9 @@ class IdentityRuntime:
         )
         self.max_tool_result_chars = max(256, int(max_tool_result_chars))
         self.action_protocol = bool(action_protocol)
+        if augmentation not in ("static", "adaptive"):
+            raise ValueError("augmentation must be 'static' or 'adaptive'")
+        self.augmentation = augmentation
         self.max_tools_per_request = max(1, int(max_tools_per_request))
         self.motivation_engine = MotivationEngine()
         self.mutation_engine = IdentityMutationEngine(min_confidence=0.5)
@@ -271,6 +275,7 @@ class IdentityRuntime:
         self._session_modes: Dict[str, SessionMode] = {}
         self._session_fact_stores: Dict[str, FactStore] = {}
         self._session_tools_offered: set[str] = set()
+        self._session_turns: Dict[str, int] = {}
         self._executive_recovered: set[str] = set()
         # Session-scoped secret references (identity_id, user_id) -> {secret_ref: plaintext}
         # These are ephemeral and automatically expire after use or timeout
@@ -934,6 +939,8 @@ class IdentityRuntime:
 
         self._emit(EventType.MESSAGE_RECEIVED, identity_id=identity.id,
                    session_id=session_id, user_id=user_id, content=protected_input)
+        _session_turn_index = self._session_turns.get(session_id, 0)
+        self._session_turns[session_id] = _session_turn_index + 1
 
         if session_id not in self._session_modes:
             mode = detect_session_mode(protected_input)
@@ -1092,6 +1099,43 @@ class IdentityRuntime:
                 "name":"identity__self__inspect", "description":"Read sanitized authoritative self-state; no model or side effects",
                 "parameters":{"type":"object","properties":{"sections":{"type":"array","items":{"type":"string","enum":list(SECTIONS)}}},"additionalProperties":False}}})
 
+        # ── ADAPTIVE AUGMENTATION ROUTING ─────────────────────────────
+        # The route is a deterministic lexical/runtime decision, never a model
+        # call. Direct keeps mandatory directives, canonical facts and goals so
+        # safety, preferences and commitments are never dropped; it only omits
+        # retrieval and the tool catalog.
+        _augmentation: Optional[dict] = None
+        _effective_top_k = top_k_memories
+        if self.augmentation == "adaptive":
+            from core.augmentation import route as route_augmentation
+            active_goals = self.goal_engine.active(identity.id) if self.goal_engine else []
+            decision = route_augmentation(
+                sanitized_input,
+                has_tools=bool(_tool_defs),
+                tool_definitions=_tool_defs,
+                has_memory=bool(getattr(self.memory_store, "_fragments", None)) or bool(
+                    self.memory_store.recent_session(session_id, identity.id, user_id, n=1)
+                    if session_id else []
+                ),
+                has_facts=bool(session_fact_store.active()) if session_fact_store else False,
+                has_open_goals=bool(active_goals),
+                continuation=_session_turn_index > 0,
+                tools_already_offered=session_id in self._session_tools_offered,
+            )
+            _augmentation = {
+                "level": decision.level,
+                "reasons": list(decision.reasons),
+                "signals": decision.signals,
+            }
+            if decision.level == "direct":
+                _effective_top_k = 0
+            if not decision.tools_allowed:
+                _tool_defs, _tool_map = [], {}
+            if decision.level == "direct":
+                cap_prompts = []
+            self._emit(EventType.CONTEXT_COMPOSED, identity_id=identity.id,
+                       session_id=session_id, augmentation=decision.level)
+
 
         def _execute_tool_call(func_name: str, args: Any) -> str:
             nonlocal _grounding_snapshot
@@ -1206,7 +1250,7 @@ class IdentityRuntime:
             motivation_engine=self.motivation_engine, timeline_registry=self.timeline_registry,
             fact_store=session_fact_store, user_profile=user_profile,
             user_id=user_id,
-            query=sanitized_input, top_k_memories=top_k_memories,
+            query=sanitized_input, top_k_memories=_effective_top_k,
             session_id=session_id, session_mode=session_mode,
             emotion_state=emotion_state,
             capability_prompts=cap_prompts if cap_prompts else None,
@@ -1608,6 +1652,7 @@ class IdentityRuntime:
 
         generation_provenance = {
             "generation_mode": _generation_mode,
+            "augmentation": _augmentation,
             "self_knowledge": _grounding_metadata,
             "provider": str(_generation_selection.get("provider", "")),
             "model": str(_generation_selection.get("model", "")),
