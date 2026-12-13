@@ -18,7 +18,7 @@ and continuity evidence — without converting claims into runtime facts.
 | Weak-model protocol | `DONE` is control, never an answer; one bounded recovery request; explicit runtime evidence on repeat; tool results labelled untrusted; short names, minimal schemas, progressive descriptions. | `tests/test_action_protocol.py` (16) |
 | Verification | Executive completion now carries `verified` / `unverified`; `executed_but_unverified` reaches `completion_result` and principal work reporting. | `tests/test_verification.py` (8) |
 
-Full suite: **1953 passed, 43 skipped, 0 failed** (`--ignore=tests/test_phone.py`;
+Full suite: **1960 passed, 43 skipped, 0 failed** (`--ignore=tests/test_phone.py`;
 the skip count matches Mission 02's baseline).
 
 ## Measured results
