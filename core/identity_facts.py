@@ -260,6 +260,13 @@ class FactStore:
         if domain is None:
             domain = self._infer_domain(field)
 
+        if evidence_id:
+            for fact in self.by_field(field):
+                if evidence_id in fact.evidence_ids:
+                    if fact.value != value:
+                        raise ValueError("the same evidence ID cannot assert two values for one field")
+                    return fact
+
         existing = self.find(field)
         if existing and existing.value == value:
             old_confidence = existing.confidence
@@ -281,6 +288,7 @@ class FactStore:
                 source=source,
                 source_capability=source_capability,
                 evidence_ids=[evidence_id] if evidence_id else [],
+                status=FactStatus.ACTIVE,
             )
             existing.supersede(new_fact.fact_id)
             self.log_event("superseded", existing,

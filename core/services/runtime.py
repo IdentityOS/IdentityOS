@@ -92,7 +92,7 @@ class ServiceRuntime:
             "contract": "local-transform-agreement-v1",
             "availability": availability,
             "price": price,
-            "pricing": "FIRST_COMPLETED_JOB_FREE; fixed subsequent quote",
+            "pricing": "NONZERO_NEGOTIATED_COMPENSATION" if self.store.mandatory_compensation() else "FIRST_COMPLETED_JOB_FREE; fixed subsequent quote",
             "supported_artifacts": ["local-transform-v1"],
             "required_permissions": ["local"],
             "protocols": ["identityos-local-services-v1"],
@@ -287,8 +287,8 @@ class ServiceRuntime:
                 "SELECT 1 FROM jobs WHERE requester=? AND provider=? AND state='COMPLETED'", (job["requester"], actor)
             ).fetchone()
             catalog = json.loads(db.execute("SELECT document FROM services WHERE identity=?", (actor,)).fetchone()[0])
-            price = catalog["price"] if completed else 0
-            reason = "FIXED_SERVICE_PRICE" if completed else "FIRST_COMPLETED_JOB_FREE"
+            price = catalog["price"] if completed or self.store.mandatory_compensation() else 0
+            reason = "FIXED_SERVICE_PRICE" if price > 0 else "FIRST_COMPLETED_JOB_FREE"
             db.execute(
                 "UPDATE jobs SET price=?,reason=?,state='QUOTED',updated=? WHERE id=?",
                 (price, reason, time.time(), job_id),
@@ -308,8 +308,10 @@ class ServiceRuntime:
                 raise ValueError("quote not awaiting acceptance")
             contract = json.loads(job["contract"])
             limit = db.execute("SELECT spending_limit FROM accounts WHERE identity=?", (actor,)).fetchone()[0]
-            if job["price"] > min(limit, contract["budget"]):
+            if (limit >= 0 and job["price"] > limit) or job["price"] > contract["budget"]:
                 raise PermissionError("principal economic approval required")
+            if self.store.mandatory_compensation() and job["price"] <= 0:
+                raise ValueError("Nonzero compensation is mandatory")
             # One outstanding free favor per pair. Failed/cancelled attempts release it.
             if job["price"] == 0:
                 used = db.execute(

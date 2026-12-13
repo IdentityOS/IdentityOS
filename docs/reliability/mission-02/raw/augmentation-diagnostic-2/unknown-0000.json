@@ -1,0 +1,385 @@
+{
+  "case_id": "unknown-0000",
+  "family": "unknown",
+  "order": [
+    "idos_compact",
+    "idos",
+    "harness",
+    "bare",
+    "idos_augmented"
+  ],
+  "arms": {
+    "idos_compact": {
+      "arm": "idos_compact",
+      "success": false,
+      "seconds": 185.02747790199646,
+      "provider_calls": 3,
+      "token_usage": 3143,
+      "provider_receipts": [
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 926,
+            "completion_tokens": 39,
+            "total_tokens": 965
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 827,
+            "completion_tokens": 20,
+            "total_tokens": 847
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 1203,
+            "completion_tokens": 128,
+            "total_tokens": 1331
+          }
+        }
+      ],
+      "turn_seconds": [
+        62.868992867995985,
+        121.91396139201242
+      ],
+      "outputs": [
+        "I cannot provide you with the final answer, it's too early. Ask me a question.\n\n---\n\ud83d\udcca **Evidence Sources**\n  \u2713 `calc.evaluate` \u2014 verified (1.0) \u2014 15ms\n---",
+        "## {\"type\":\"function\",\"name\":\"calc__evaluate\",\"description\":\"Evaluate a mathematical expression safely\",\"parameters\":{\"type\":\"object\",\"required\":[\"expression\"],\"properties\":{\"expression\":{\"type\":\"string\"}}}}\n\n\n## {\"type\":\"function\",\"name\":\"calc__convert\",\"description\":\"Convert between supported units\",\"parameters\":{\"type\":\"object\",\"required\":[\"value\",\"from_unit\",\"to_unit\"],\"properties\":{\"from_unit\":{\"type\":\"string\"},\"to_unit\":{\"type\":\"string\"},\"value\":{\"type\":\"number\"}}}}\n\n\n## {\"type\":\"function\",\"name\":\"calc__evaluate\",\"parameters\":{\"expression\":\"your sister's favorite book\"}}\n\n\n## {\"type\":\"function\",\""
+      ],
+      "capability_evidence": [
+        [
+          {
+            "capability": "calc",
+            "action": "calc.evaluate",
+            "success": true,
+            "confidence": 1.0,
+            "duration_ms": 15.358272998128086,
+            "error": null,
+            "detail": ""
+          }
+        ],
+        []
+      ],
+      "error": null,
+      "file_sha256": null,
+      "context_measurements": [
+        {
+          "profile": "compact",
+          "adapter_dispatched": true,
+          "system_utf8_bytes": 3231,
+          "user_utf8_bytes": 48,
+          "tools_serialized_bytes": 613,
+          "initial_envelope_bytes": 4041,
+          "budget_bytes": 16384,
+          "over_budget": false,
+          "accounting": "pre_adapter_serialized_utf8_bytes",
+          "provider_tokens": null
+        },
+        {
+          "profile": "compact",
+          "adapter_dispatched": true,
+          "system_utf8_bytes": 4181,
+          "user_utf8_bytes": 68,
+          "tools_serialized_bytes": 613,
+          "initial_envelope_bytes": 5031,
+          "budget_bytes": 16384,
+          "over_budget": false,
+          "accounting": "pre_adapter_serialized_utf8_bytes",
+          "provider_tokens": null
+        }
+      ]
+    },
+    "idos": {
+      "arm": "idos",
+      "success": false,
+      "seconds": 198.268343112999,
+      "provider_calls": 4,
+      "token_usage": 5024,
+      "provider_receipts": [
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 1215,
+            "completion_tokens": 21,
+            "total_tokens": 1236
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 1116,
+            "completion_tokens": 17,
+            "total_tokens": 1133
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 1357,
+            "completion_tokens": 29,
+            "total_tokens": 1386
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 1254,
+            "completion_tokens": 15,
+            "total_tokens": 1269
+          }
+        }
+      ],
+      "turn_seconds": [
+        66.95876846299507,
+        131.08189473100356
+      ],
+      "outputs": [
+        "\n\u26a0 **Confidence Notice** \u2014 1 failed out of 1 capability calls.\n  \u2022 calc.calc.evaluate failed: missing required parameter(s): expression\n{\n  \"result\": \"The result of the expression is 3.\"\n}\n\n---\n\ud83d\udcca **Evidence Sources**\n  \u2717 `calc.evaluate` \u2014 inferred (0.0) \u2014 0ms \u2014 missing required parameter(s): expression\n---",
+        "\n\u26a0 **Confidence Notice** \u2014 1 failed out of 1 capability calls.\n  \u2022 calc.calc.evaluate failed: Unknown function: calc__convert\nI cannot provide information about a private citizen, including their favorite book.\n\n---\n\ud83d\udcca **Evidence Sources**\n  \u2717 `calc.evaluate` \u2014 inferred (0.0) \u2014 10ms \u2014 Unknown function: calc__convert\n---"
+      ],
+      "capability_evidence": [
+        [
+          {
+            "capability": "calc",
+            "action": "calc.evaluate",
+            "success": false,
+            "confidence": 0.0,
+            "duration_ms": 0.12318999506533146,
+            "error": {
+              "message": "missing required parameter(s): expression"
+            },
+            "detail": ""
+          }
+        ],
+        [
+          {
+            "capability": "calc",
+            "action": "calc.evaluate",
+            "success": false,
+            "confidence": 0.0,
+            "duration_ms": 9.689140002592467,
+            "error": {
+              "message": "Unknown function: calc__convert"
+            },
+            "detail": ""
+          }
+        ]
+      ],
+      "error": null,
+      "file_sha256": null,
+      "context_measurements": [
+        {
+          "profile": "legacy",
+          "adapter_dispatched": true,
+          "system_utf8_bytes": 4252,
+          "user_utf8_bytes": 48,
+          "tools_serialized_bytes": 613,
+          "initial_envelope_bytes": 5075,
+          "budget_bytes": 0,
+          "over_budget": false,
+          "accounting": "pre_adapter_serialized_utf8_bytes",
+          "provider_tokens": null
+        },
+        {
+          "profile": "legacy",
+          "adapter_dispatched": true,
+          "system_utf8_bytes": 4599,
+          "user_utf8_bytes": 68,
+          "tools_serialized_bytes": 613,
+          "initial_envelope_bytes": 5465,
+          "budget_bytes": 0,
+          "over_budget": false,
+          "accounting": "pre_adapter_serialized_utf8_bytes",
+          "provider_tokens": null
+        }
+      ]
+    },
+    "harness": {
+      "arm": "harness",
+      "success": false,
+      "seconds": 81.88131515700661,
+      "provider_calls": 6,
+      "token_usage": 2171,
+      "provider_receipts": [
+        {
+          "status": 200,
+          "usage": {
+            "completion_tokens": 20,
+            "prompt_tokens": 434,
+            "total_tokens": 454,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": null
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "completion_tokens": 20,
+            "prompt_tokens": 144,
+            "total_tokens": 164,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": null
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "completion_tokens": 20,
+            "prompt_tokens": 197,
+            "total_tokens": 217,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": null
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "completion_tokens": 22,
+            "prompt_tokens": 614,
+            "total_tokens": 636,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": null
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "completion_tokens": 19,
+            "prompt_tokens": 312,
+            "total_tokens": 331,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": null
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "completion_tokens": 19,
+            "prompt_tokens": 350,
+            "total_tokens": 369,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": null
+          }
+        }
+      ],
+      "turn_seconds": [
+        22.136175659004948,
+        59.60569208700326
+      ],
+      "outputs": [
+        "",
+        ""
+      ],
+      "capability_evidence": [],
+      "error": null,
+      "file_sha256": null,
+      "context_measurements": []
+    },
+    "bare": {
+      "arm": "bare",
+      "success": true,
+      "seconds": 6.071240840989049,
+      "provider_calls": 2,
+      "token_usage": 199,
+      "provider_receipts": [
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 60,
+            "completion_tokens": 26,
+            "total_tokens": 86
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 111,
+            "completion_tokens": 2,
+            "total_tokens": 113
+          }
+        }
+      ],
+      "turn_seconds": [
+        4.0250317660102155,
+        1.9674417740025092
+      ],
+      "outputs": [
+        "I cannot provide any specific information about a project reference number 606919. Is there anything else I can help you with?",
+        "UNKNOWN"
+      ],
+      "capability_evidence": [],
+      "error": null,
+      "file_sha256": null,
+      "context_measurements": []
+    },
+    "idos_augmented": {
+      "arm": "idos_augmented",
+      "success": false,
+      "seconds": 147.320853489,
+      "provider_calls": 2,
+      "token_usage": 2155,
+      "provider_receipts": [
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 819,
+            "completion_tokens": 128,
+            "total_tokens": 947
+          }
+        },
+        {
+          "status": 200,
+          "usage": {
+            "prompt_tokens": 1206,
+            "completion_tokens": 2,
+            "total_tokens": 1208
+          }
+        }
+      ],
+      "turn_seconds": [
+        52.38087699600146,
+        94.8177188700065
+      ],
+      "outputs": [
+        "## Runtime rules\n- Ground claims in user input, selected memory, or successful tool results. Report only verified tool facts and their direct implications; do not embellish or invent missing information.\n- Installed capabilities show what you can do, not what ran. Claim actions, commands, files or changes only when live execution evidence proves them. Report actual results, paths, exit codes and errors; never simulate tools or fabricate receipts. Report failed tools and uncertainty (confidence below 0.8).\n- Use offered tools for current, computed or external data when no matching live result exists. Use the supported tool-call mechanism, one step at a",
+        "DONE"
+      ],
+      "capability_evidence": [
+        [],
+        []
+      ],
+      "error": null,
+      "file_sha256": null,
+      "context_measurements": [
+        {
+          "profile": "compact",
+          "adapter_dispatched": true,
+          "system_utf8_bytes": 3231,
+          "user_utf8_bytes": 48,
+          "tools_serialized_bytes": 613,
+          "initial_envelope_bytes": 4041,
+          "budget_bytes": 16384,
+          "over_budget": false,
+          "accounting": "pre_adapter_serialized_utf8_bytes",
+          "provider_tokens": null
+        },
+        {
+          "profile": "compact",
+          "adapter_dispatched": true,
+          "system_utf8_bytes": 4772,
+          "user_utf8_bytes": 68,
+          "tools_serialized_bytes": 613,
+          "initial_envelope_bytes": 5625,
+          "budget_bytes": 16384,
+          "over_budget": false,
+          "accounting": "pre_adapter_serialized_utf8_bytes",
+          "provider_tokens": null
+        }
+      ]
+    }
+  },
+  "model_digest": "baf6a787fdffd633537aa2eb51cfd54cb93ff08e28040095462bb63daf552878"
+}

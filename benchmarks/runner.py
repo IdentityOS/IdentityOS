@@ -29,6 +29,7 @@ if str(ROOT) not in sys.path:
 
 from benchmarks.artifacts import (  # noqa: E402
     ArtifactWriter,
+    recorded_comparison_model,
     summarize_tasks,
     write_comparison_report,
 )
@@ -266,11 +267,12 @@ def run_task(
     setup_len = len(task.get("setup") or [])
     for offset, turn in enumerate(turns):
         text = expand(turn.get("content") or "", substitutions)
+        turn_started = time.monotonic()
         try:
             output, latency, extra = session.send(text)
             error = None
         except Exception as exc:
-            output, latency, extra, error = "", 0.0, {}, f"{type(exc).__name__}: {exc}"
+            output, latency, extra, error = "", time.monotonic() - turn_started, {}, f"{type(exc).__name__}: {exc}"
             notes.append(f"error:{error}")
         latencies.append(latency)
         probe_output = output
@@ -290,6 +292,9 @@ def run_task(
         seq += 1
 
     scored = score_output(task.get("score") or {}, probe_output, substitutions)
+    # A failed provider call is not a successful abstention or file task.
+    if any(note.startswith("error:") for note in notes):
+        scored["success"] = False
     task_result = {
         "task_id": task["id"],
         "category": task.get("category"),
@@ -359,6 +364,7 @@ def load_json(path: Path) -> dict[str, Any] | None:
 def write_reports(model: str, version: str) -> None:
     bare = load_json(BASELINE_DIR / "results.json")
     idos = load_json(IDOS_DIR / "results.json")
+    model = recorded_comparison_model(bare, idos, model, version)
     write_comparison_report(
         REPORTS_DIR / f"benchmark-v{version}.md",
         bare=bare,

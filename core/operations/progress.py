@@ -50,7 +50,7 @@ class Progress:
     def begin(self, now):
         self.now = now.timestamp()
         self.started = now.isoformat()
-        self.event_start = len(self.store.list_provenance())
+        self.event_start = self.store.provenance_count()
         self.resources = {"model_calls": 0, "surface_reads": 0, "suppressed_operations": 0}
         self.changes = []
 
@@ -156,7 +156,7 @@ class Progress:
 
     def finish(self, report, *, project_changed=False, surfaces_changed=False):
         waits = waiting(self.store)
-        events = self.store.list_provenance()[self.event_start :]
+        events = self.store.list_provenance_since(self.event_start)
         services = [e for e in events if e.action == "service.requester"]
         policy_waits = []
         for reference in report.escalations:
@@ -284,7 +284,9 @@ def waiting(store):
 
 def projection(store):
     outcomes = [
-        e.refs["outcome"] for e in store.list_provenance() if e.action == "cycle.outcome" and "outcome" in e.refs
+        e.refs["outcome"]
+        for e in store.find_provenance(action="cycle.outcome", limit=10)
+        if "outcome" in e.refs
     ]
     latest = outcomes[-1] if outcomes else {}
     return {

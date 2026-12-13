@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from core.channels.context import ChannelContext, channel_authority
 from core.cognitive_engine import ComposedContext, ContextComposer
+from core.context_compact import ContextBudgetExceeded, measure_request
 from core.migrations import (
     MigrationManager,
     MigrationRegistry,
@@ -39,6 +40,7 @@ from core.identity_mutation import (
 from core.memory import MemoryFragment, MemoryStore, MemoryType
 from core.motivations import MotivationEngine
 from core.policies import PolicyEngine, PolicyScope
+from core.principal_auth import capability_granted
 from core.relationships import EdgeType, IdentityGraph, TrustLevel
 from core.capabilities import CapabilityRegistry as PluginRegistry
 from core.skills import SkillRegistry
@@ -184,6 +186,18 @@ class InteractionResponse:
     timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
 
+def _evidence_detail(data: Any) -> str:
+    """Render the concrete effect of a successful capability without trusting prose."""
+    if not isinstance(data, dict):
+        return ""
+    parts = []
+    for key in ("path", "bytes_written", "url", "id", "rows", "count", "exit_code"):
+        value = data.get(key)
+        if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+            parts.append(f"{key}={value}")
+    return " ".join(parts[:2])[:120]
+
+
 def _serialize_tool_result(data: Any, max_chars: int) -> str:
     """Serialize a capability result without allowing it to consume the next prompt.
 
@@ -225,6 +239,10 @@ class IdentityRuntime:
         max_tool_result_chars: int = 8000,
         max_tools_per_request: int = 8,
         storage=None,
+        compact_context: bool = False,
+        max_initial_context_bytes: Optional[int] = None,
+        action_protocol: bool = False,
+        augmentation: str = "static",
     ):
         self.identity_store = IdentityStore()
         self.memory_store = MemoryStore()
@@ -234,8 +252,17 @@ class IdentityRuntime:
         self.identity_graph = IdentityGraph()
         self.policy_engine = PolicyEngine()
         self.evaluation_engine = EvaluationEngine()
-        self.context_composer = ContextComposer(max_tokens=max_context_tokens)
+        self.context_composer = ContextComposer(max_tokens=max_context_tokens,
+                                                compact_context=compact_context)
+        self.max_initial_context_bytes = (
+            max(0, int(max_initial_context_bytes)) if max_initial_context_bytes is not None
+            else max(0, int(max_context_tokens)) * 4
+        )
         self.max_tool_result_chars = max(256, int(max_tool_result_chars))
+        self.action_protocol = bool(action_protocol)
+        if augmentation not in ("static", "adaptive"):
+            raise ValueError("augmentation must be 'static' or 'adaptive'")
+        self.augmentation = augmentation
         self.max_tools_per_request = max(1, int(max_tools_per_request))
         self.motivation_engine = MotivationEngine()
         self.mutation_engine = IdentityMutationEngine(min_confidence=0.5)
@@ -248,6 +275,7 @@ class IdentityRuntime:
         self._session_modes: Dict[str, SessionMode] = {}
         self._session_fact_stores: Dict[str, FactStore] = {}
         self._session_tools_offered: set[str] = set()
+        self._session_turns: Dict[str, int] = {}
         self._executive_recovered: set[str] = set()
         # Session-scoped secret references (identity_id, user_id) -> {secret_ref: plaintext}
         # These are ephemeral and automatically expire after use or timeout
@@ -451,7 +479,7 @@ class IdentityRuntime:
                     d = dict(d)
                     d["user_id"] = identity_id
                 frag = MemoryFragment.from_dict(d)
-                if self.memory_store.get(frag.id):
+                if frag.identity_id != identity_id or self.memory_store.peek(frag.id):
                     continue
                 self.memory_store.add(frag)
                 count += 1
@@ -540,13 +568,7 @@ class IdentityRuntime:
             data = self._storage.load(identity_id, "relationships")
             if not data:
                 return
-            for ed in data.get("edges", []):
-                self.identity_graph.connect(
-                    source_id=ed["source_id"], target_id=ed["target_id"],
-                    edge_type=EdgeType(ed["edge_type"]),
-                    trust_level=TrustLevel(ed["trust_level"]),
-                    bidirectional=ed.get("bidirectional", False),
-                )
+            self.identity_graph.restore_outgoing(identity_id, data.get("edges", []))
         except Exception:
             pass
 
@@ -666,13 +688,15 @@ class IdentityRuntime:
                 data = self._storage.load(identity_id, "_user_profile")
                 migrated = bool(data)
             if data:
+                if data.get("user_id", user_id) != user_id:
+                    raise ValueError("persisted user profile belongs to a different scope")
                 profile = UserProfile.from_dict(data)
                 profile.user_id = user_id
                 self._user_profiles[key] = profile
                 if migrated:
                     self._storage.save(identity_id, namespace, profile.to_dict())
-        except Exception:
-            pass
+        except Exception as exc:
+            self._emit_subsystem_failure("user_profile_load", exc, identity_id=identity_id)
 
     def _save_user_profile(
         self,
@@ -915,6 +939,8 @@ class IdentityRuntime:
 
         self._emit(EventType.MESSAGE_RECEIVED, identity_id=identity.id,
                    session_id=session_id, user_id=user_id, content=protected_input)
+        _session_turn_index = self._session_turns.get(session_id, 0)
+        self._session_turns[session_id] = _session_turn_index + 1
 
         if session_id not in self._session_modes:
             mode = detect_session_mode(protected_input)
@@ -1016,11 +1042,38 @@ class IdentityRuntime:
         session_fact_store = self._get_fact_store_for_session(identity.id, session_id)
         cap_prompts = self.capability_registry.all_prompts(identity.id)
 
+        # A binding may restrict which capabilities this principal can invoke.
+        # The registry still enforces the identity's own installed grants; this
+        # is an additional per-credential allowlist. It filters the offered
+        # catalog and is rechecked immediately before execution so a model
+        # cannot reach a denied capability by naming it directly.
+        principal_grants = (
+            request.metadata.get("principal_capability_grants")
+            if isinstance(request.metadata, dict) else None
+        )
+
         _tool_defs, _tool_map = self.capability_registry.tool_catalog(
             identity.id,
             query=sanitized_input,
             limit=self.max_tools_per_request,
         )
+        if principal_grants is not None:
+            kept_defs = []
+            kept_names = set()
+            for definition in _tool_defs:
+                name = str(definition.get("function", {}).get("name", ""))
+                skill_name = _tool_map.get(name)
+                if not skill_name:
+                    kept_defs.append(definition)
+                    continue
+                cap_id = skill_name.split(".", 1)[0]
+                skill = self.capability_registry.get_skill(identity.id, skill_name)
+                if capability_granted(principal_grants, cap_id,
+                                      getattr(skill, "permission", "") if skill else ""):
+                    kept_defs.append(definition)
+                    kept_names.add(name)
+            _tool_defs = kept_defs
+            _tool_map = {name: skill for name, skill in _tool_map.items() if name in kept_names}
         _evidence_results: List[Dict[str, Any]] = []
         if _reflex_dispatch is not None:
             _evidence_results.append({
@@ -1046,6 +1099,41 @@ class IdentityRuntime:
                 "name":"identity__self__inspect", "description":"Read sanitized authoritative self-state; no model or side effects",
                 "parameters":{"type":"object","properties":{"sections":{"type":"array","items":{"type":"string","enum":list(SECTIONS)}}},"additionalProperties":False}}})
 
+        # ── ADAPTIVE AUGMENTATION ROUTING ─────────────────────────────
+        # The route is a deterministic lexical/runtime decision, never a model
+        # call. Direct keeps mandatory directives, canonical facts and goals so
+        # safety, preferences and commitments are never dropped; it only omits
+        # retrieval and the tool catalog.
+        _augmentation: Optional[dict] = None
+        _effective_top_k = top_k_memories
+        if self.augmentation == "adaptive":
+            from core.augmentation import route as route_augmentation
+            active_goals = self.goal_engine.active(identity.id) if self.goal_engine else []
+            decision = route_augmentation(
+                sanitized_input,
+                has_tools=bool(_tool_defs),
+                tool_definitions=_tool_defs,
+                has_memory=bool(getattr(self.memory_store, "_fragments", None)) or bool(
+                    self.memory_store.recent_session(session_id, identity.id, user_id, n=1)
+                    if session_id else []
+                ),
+                has_facts=bool(session_fact_store.active()) if session_fact_store else False,
+                has_open_goals=bool(active_goals),
+                continuation=_session_turn_index > 0,
+                tools_already_offered=session_id in self._session_tools_offered,
+            )
+            _augmentation = {
+                "level": decision.level,
+                "reasons": list(decision.reasons),
+                "signals": decision.signals,
+            }
+            if decision.level == "direct":
+                _effective_top_k = 0
+            if not decision.tools_allowed:
+                _tool_defs, _tool_map = [], {}
+            if decision.level == "direct":
+                cap_prompts = []
+
 
         def _execute_tool_call(func_name: str, args: Any) -> str:
             nonlocal _grounding_snapshot
@@ -1053,10 +1141,10 @@ class IdentityRuntime:
             if isinstance(args, str):
                 try:
                     args = json.loads(args)
-                except Exception:
-                    args = {}
+                except ValueError:
+                    args = None
             if not isinstance(args, dict):
-                args = {}
+                return json.dumps({"error": "Tool arguments must be a valid JSON object"})
 
             if func_name in ("identity__self__inspect", "identity.self.inspect") and _grounding_snapshot is not None:
                 if set(args) - {"sections"}:
@@ -1084,15 +1172,26 @@ class IdentityRuntime:
 
             cap_id = skill_name.split(".", 1)[0]
 
-            # Extract flat arguments directly for Llama 3 native parser
-            params = {}
-            for k, v in args.items():
-                if k not in ("task", "params"):
-                    params[k] = v
-            if "params" in args and isinstance(args["params"], dict):
-                params.update(args["params"])
-
+            # Repair only a single, unambiguous provider wrapper. In particular,
+            # a nested path must never silently override an explicit flat path.
             try:
+                from core.capabilities.contracts import recover_unambiguous_tool_envelope
+                skill = self.capability_registry.get_skill(identity.id, skill_name)
+                if principal_grants is not None and not capability_granted(
+                    principal_grants, cap_id, getattr(skill, "permission", "") if skill else ""
+                ):
+                    _evidence_results.append({
+                        "capability": cap_id, "action": skill_name,
+                        "success": False, "confidence": 0.0,
+                        "duration_ms": (_time_mod.monotonic() - t0) * 1000,
+                        "error": {"message": "capability_not_granted"},
+                        "detail": "",
+                    })
+                    return json.dumps({
+                        "error": "capability_not_granted",
+                        "capability": cap_id,
+                    })
+                params = recover_unambiguous_tool_envelope(skill.input_schema, args, skill_name) if skill else args
                 params = resolve_sensitive_parameters(params, merged_secrets, skill_name)
                 result = self.capability_registry.call(
                     identity.id,
@@ -1115,6 +1214,7 @@ class IdentityRuntime:
                     "success": success, "confidence": 1.0 if success else 0.0,
                     "duration_ms": duration_ms,
                     "error": {"message": err_msg} if err_msg else None,
+                    "detail": _evidence_detail(data) if success else "",
                 })
                 if success:
                     # Consume used secret references from session store
@@ -1148,7 +1248,7 @@ class IdentityRuntime:
             motivation_engine=self.motivation_engine, timeline_registry=self.timeline_registry,
             fact_store=session_fact_store, user_profile=user_profile,
             user_id=user_id,
-            query=sanitized_input, top_k_memories=top_k_memories,
+            query=sanitized_input, top_k_memories=_effective_top_k,
             session_id=session_id, session_mode=session_mode,
             emotion_state=emotion_state,
             capability_prompts=cap_prompts if cap_prompts else None,
@@ -1158,7 +1258,8 @@ class IdentityRuntime:
         trace.end_stage("context_composition", stage_started)
 
         self._emit(EventType.CONTEXT_COMPOSED, identity_id=identity.id, session_id=session_id,
-                   token_estimate=context.token_estimate(), session_mode=session_mode.value)
+                   token_estimate=context.token_estimate(), session_mode=session_mode.value,
+                   augmentation=_augmentation["level"] if _augmentation else None)
 
         if _executive_state_block:
             context.custom_blocks["executive_state"] = _executive_state_block
@@ -1172,7 +1273,7 @@ class IdentityRuntime:
         # we cap only the unbounded custom content. Observed live: grounding
         # alone (~15.5k chars) pushed a chat request to 8.8k tokens against an
         # 8k TPM Groq tier.
-        if self.context_composer.max_tokens > 0:
+        if self.context_composer.max_tokens > 0 and not self.context_composer.compact_context:
             from core.cognitive_engine import cap_custom_block_overage
             cap_custom_block_overage(context, self.context_composer.max_tokens)
 
@@ -1185,6 +1286,10 @@ class IdentityRuntime:
         _generation_error: Optional[Exception] = None
         _generation_mode = "unavailable"
         _latency: Optional[float] = None
+        _context_measurement: Dict[str, Any] = {
+            "profile": "compact" if self.context_composer.compact_context else "legacy",
+            "adapter_dispatched": False,
+        }
         if _reflex_dispatch is not None:
             raw_output = (
                 f"Started reflex `{_reflex_dispatch['reflex_id']}` as durable task "
@@ -1197,8 +1302,6 @@ class IdentityRuntime:
             raw_output = profile_recall
             _generation_mode = "profile_recall"
         elif self.adapter:
-            self._emit(EventType.MODEL_REQUESTED, identity_id=identity.id,
-                       session_id=session_id, model=self.adapter.model)
             _t0 = _time_mod.monotonic()
 
             generate_kwargs: Dict[str, Any] = {}
@@ -1211,6 +1314,8 @@ class IdentityRuntime:
                 generate_kwargs["tools"] = _tool_defs
                 generate_kwargs["execute_tool"] = _execute_tool_call
                 generate_kwargs["tool_choice"] = "auto"
+                if getattr(self, "action_protocol", False):
+                    generate_kwargs["action_protocol"] = True
 
             if _grounding_snapshot is not None:
                 from adapters.contracts import options
@@ -1219,8 +1324,50 @@ class IdentityRuntime:
             from adapters.contracts import compatible_kwargs
             generate_kwargs = compatible_kwargs(self.adapter, generate_kwargs)
             try:
+                rendered_context = context.render()
+                # The adapter replaces native tool schemas with the compact
+                # text action protocol when that mode is enabled. Measure the
+                # request the adapter will actually send, not both forms.
+                action_protocol_text = ""
+                measure_system = rendered_context
+                measure_kwargs = generate_kwargs
+                if getattr(self, "action_protocol", False) and generate_kwargs.get("tools"):
+                    from core.action_protocol import render_action_protocol
+                    action_protocol_text = render_action_protocol(generate_kwargs["tools"])
+                    measure_system = f"{rendered_context}\n\n{action_protocol_text}"
+                    measure_kwargs = {
+                        key: value for key, value in generate_kwargs.items()
+                        if key not in ("tools", "tool_choice")
+                    }
+                _context_measurement.update(measure_request(
+                    measure_system, model_input, measure_kwargs,
+                    budget_bytes=self.max_initial_context_bytes
+                    if self.context_composer.compact_context else 0,
+                ))
+                from core.token_budget import measure_context
+                token_measurement = measure_context(
+                    context,
+                    model_input,
+                    model=str(getattr(self.adapter, "model", "") or ""),
+                    tools=generate_kwargs.get("tools"),
+                    action_protocol_text=action_protocol_text,
+                    reserve_generation_tokens=int(getattr(self.adapter, "max_tokens", 0) or 0),
+                    reserve_tool_result_tokens=(self.max_tool_result_chars + 3) // 4,
+                    max_rounds=int(getattr(self.adapter, "max_tool_rounds", 1) or 1),
+                )
+                _context_measurement["tokens"] = token_measurement
+                _context_measurement["token_estimate"] = token_measurement["total_input_tokens"]
+                _context_measurement["token_accounting"] = token_measurement["accounting"]
+                if _context_measurement["over_budget"]:
+                    raise ContextBudgetExceeded(
+                        "Initial request exceeds configured byte budget; "
+                        "selected evidence and directives were not truncated."
+                    )
+                self._emit(EventType.MODEL_REQUESTED, identity_id=identity.id,
+                           session_id=session_id, model=self.adapter.model)
+                _context_measurement["adapter_dispatched"] = True
                 raw_output = self.adapter.generate(
-                    context=context.render(), user_input=model_input,
+                    context=rendered_context, user_input=model_input,
                     identity=identity, **generate_kwargs,
                 )
             except Exception as exc:
@@ -1278,6 +1425,7 @@ class IdentityRuntime:
         if (
             _reflex_dispatch is None
             and not _prometheus_evolved
+            and not isinstance(_generation_error, ContextBudgetExceeded)
             and self.prometheus
             and request.channel_context is None
             and self.adapter
@@ -1450,8 +1598,9 @@ class IdentityRuntime:
                 conf = ev["confidence"]
                 label = "verified" if conf >= 0.8 else "sourced" if conf >= 0.5 else "inferred"
                 err = f" — {ev['error']['message'][:200]}" if ev.get("error") else ""
+                detail = f" — {ev['detail']}" if ev.get("detail") else ""
                 skill_label = ev["action"] if ev["action"].startswith(f"{ev['capability']}.") else f"{ev['capability']}.{ev['action']}"
-                footer_lines.append(f"  {status} `{skill_label}` — {label} ({conf:.1f}) — {ev['duration_ms']:.0f}ms{err}")
+                footer_lines.append(f"  {status} `{skill_label}` — {label} ({conf:.1f}) — {ev['duration_ms']:.0f}ms{detail}{err}")
             footer_lines.append("---")
             final_output += "\n".join(footer_lines)
 
@@ -1502,14 +1651,16 @@ class IdentityRuntime:
 
         generation_provenance = {
             "generation_mode": _generation_mode,
+            "augmentation": _augmentation,
             "self_knowledge": _grounding_metadata,
             "provider": str(_generation_selection.get("provider", "")),
             "model": str(_generation_selection.get("model", "")),
             "latency_ms": round(_latency * 1000) if _latency is not None else None,
             "attempted": list(_generation_selection.get("attempted", [])),
-            "memory_ids": list(context.source_ids.get("memory", [])),
-            "recent_message_ids": list(context.source_ids.get("recent", [])),
-            "fact_ids": list(context.source_ids.get("facts", [])),
+            "context_measurement": _context_measurement,
+            "memory_ids": [] if isinstance(_generation_error, ContextBudgetExceeded) else list(context.source_ids.get("memory", [])),
+            "recent_message_ids": [] if isinstance(_generation_error, ContextBudgetExceeded) else list(context.source_ids.get("recent", [])),
+            "fact_ids": [] if isinstance(_generation_error, ContextBudgetExceeded) else list(context.source_ids.get("facts", [])),
             "policy": {
                 "input_allowed": input_policy.allowed,
                 "input_policies": list(input_policy.applied_policies),

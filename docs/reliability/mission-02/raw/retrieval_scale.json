@@ -1,0 +1,77 @@
+{
+  "probe": "retrieval_scale",
+  "sizes": [
+    {
+      "records": 1000,
+      "populate_seconds": 0.063,
+      "cold_index_seconds": 0.0162,
+      "index_terms": 1038,
+      "index_postings": 6960,
+      "query_count": 100,
+      "query_p50_ms": 0.113,
+      "query_p95_ms": 0.141,
+      "query_max_ms": 0.316,
+      "recall_at_5": 1.0,
+      "precision_at_5": 1.0,
+      "correction_chain": {
+        "older_returned": true,
+        "newer_returned": true
+      },
+      "foreign_scope_records_returned": 0,
+      "rss_mb": 19.1,
+      "accounting": "in-process synthetic records; index is token -> fragment ids"
+    },
+    {
+      "records": 10000,
+      "populate_seconds": 0.575,
+      "cold_index_seconds": 0.1803,
+      "index_terms": 10038,
+      "index_postings": 69227,
+      "query_count": 100,
+      "query_p50_ms": 0.13,
+      "query_p95_ms": 0.149,
+      "query_max_ms": 0.181,
+      "recall_at_5": 1.0,
+      "precision_at_5": 1.0,
+      "correction_chain": {
+        "older_returned": true,
+        "newer_returned": true
+      },
+      "foreign_scope_records_returned": 0,
+      "rss_mb": 30.2,
+      "accounting": "in-process synthetic records; index is token -> fragment ids"
+    },
+    {
+      "records": 100000,
+      "populate_seconds": 8.164,
+      "cold_index_seconds": 4.2965,
+      "index_terms": 100038,
+      "index_postings": 691142,
+      "query_count": 100,
+      "query_p50_ms": 0.117,
+      "query_p95_ms": 1.107,
+      "query_max_ms": 1.515,
+      "recall_at_5": 1.0,
+      "precision_at_5": 1.0,
+      "correction_chain": {
+        "older_returned": true,
+        "newer_returned": true
+      },
+      "foreign_scope_records_returned": 0,
+      "rss_mb": 154.3,
+      "accounting": "in-process synthetic records; index is token -> fragment ids"
+    }
+  ],
+  "restart": [
+    {
+      "records": 1000,
+      "cold_first_query_ms": 74.829,
+      "warm_p50_ms": 0.126,
+      "warm_p95_ms": 0.795,
+      "first_query_reached_target": true,
+      "db_bytes": 1466368,
+      "rss_mb": 154.3
+    }
+  ],
+  "skipped": []
+}

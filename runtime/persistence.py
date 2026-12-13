@@ -24,11 +24,33 @@ import abc
 import copy
 import hashlib
 import json
+import logging
+import os
 import sqlite3
 import time
 import uuid
+import tempfile
+import shutil
 from pathlib import Path
 from typing import Any, Optional
+
+# Envelope headers written by JSONFileBackend.save() put format/namespace before
+# the payload. list_namespaces only needs those labels; parsing multi-MB data
+# blobs on every poll burns CPU/RAM for autonomy and economy workers.
+_V2_ENVELOPE_HEADER_BYTES = 4_096
+_V2_DATA_MARKERS = ('\n  "data"', '\n"data"', ',"data"', ', "data"')
+_log = logging.getLogger(__name__)
+
+
+class NamespaceEnvelopeError(ValueError):
+    """Recoverable persistence error for a damaged namespace envelope file."""
+
+    def __init__(self, *, path: Path, reason: str, namespace: Optional[str] = None) -> None:
+        self.path = path
+        self.reason = reason
+        self.namespace = namespace
+        label = namespace or path.name
+        super().__init__(f"Invalid persisted namespace envelope: {label} ({reason})")
 
 # ---------------------------------------------------------------------------
 # Schema version — bump this when the persisted format changes
@@ -215,6 +237,7 @@ class JSONFileBackend(StorageBackend):
     def __init__(self, root_dir: str = ".identity_store") -> None:
         self.root = Path(root_dir).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
+        self.last_namespace_scan_errors: list[dict[str, str]] = []
 
     @staticmethod
     def _validate_key(value: str, *, label: str) -> str:
@@ -231,14 +254,86 @@ class JSONFileBackend(StorageBackend):
 
     @staticmethod
     def _write_json(path: Path, data: Any) -> None:
+        """Atomically replace *path* after durable tmp write.
+
+        Write+rename without fsync can leave a zero-byte or truncated durable
+        file after crash (rename of still-dirty pages). Flush and fsync the
+        temporary file before replace; fsync the directory when possible.
+        """
         tmp = path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp"
         try:
             with tmp.open("x", encoding="utf-8") as handle:
                 handle.write(json.dumps(data, indent=2, default=str))
-            tmp.replace(path)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, path)
+            try:
+                dir_fd = os.open(str(path.parent), os.O_RDONLY)
+            except OSError:
+                dir_fd = -1
+            if dir_fd >= 0:
+                try:
+                    os.fsync(dir_fd)
+                finally:
+                    os.close(dir_fd)
         finally:
             if tmp.exists():
                 tmp.unlink()
+
+    @staticmethod
+    def _read_v2_envelope_labels(path: Path) -> tuple[str, str]:
+        """Return (format, namespace) without decoding the data payload.
+
+        Hot workers call list_namespaces frequently. Full json.loads on every
+        namespace-*.json file re-parses large payloads (tens of MB) just to read
+        the envelope label. Truncate at the top-level data key when the standard
+        save() layout is present; fall back to a full parse for unusual files.
+        """
+        try:
+            with path.open("r", encoding="utf-8") as handle:
+                header = handle.read(_V2_ENVELOPE_HEADER_BYTES)
+                overflow = handle.read(1)
+        except OSError as exc:
+            raise NamespaceEnvelopeError(path=path, reason=f"unreadable: {exc}") from exc
+        if not header.strip():
+            raise NamespaceEnvelopeError(path=path, reason="empty")
+
+        data_at = -1
+        for marker in _V2_DATA_MARKERS:
+            data_at = header.find(marker)
+            if data_at != -1:
+                break
+
+        if data_at != -1:
+            stub = header[:data_at].rstrip().rstrip(",") + "\n}"
+            try:
+                envelope = json.loads(stub)
+            except json.JSONDecodeError:
+                envelope = None
+        else:
+            envelope = None
+
+        if envelope is None:
+            try:
+                if overflow:
+                    envelope = json.loads(path.read_text(encoding="utf-8"))
+                else:
+                    envelope = json.loads(header)
+            except json.JSONDecodeError as exc:
+                raise NamespaceEnvelopeError(path=path, reason="malformed JSON") from exc
+
+        if not isinstance(envelope, dict):
+            raise NamespaceEnvelopeError(path=path, reason="envelope is not an object")
+
+        format_value = envelope.get("format")
+        namespace = envelope.get("namespace")
+        if not isinstance(format_value, str) or not isinstance(namespace, str):
+            raise NamespaceEnvelopeError(
+                path=path,
+                reason="missing format/namespace labels",
+                namespace=namespace if isinstance(namespace, str) else None,
+            )
+        return format_value, namespace
 
     @staticmethod
     def _confined_child(directory: Path, filename: str) -> Path:
@@ -319,16 +414,89 @@ class JSONFileBackend(StorageBackend):
         }
         self._write_json(path, envelope)
 
+    def atomic_restore(self, identity_id: str, namespaces: dict, memories: list) -> None:
+        """Publish a validated, complete identity using the ordinary JSON layout.
+
+        Intended for offline SDK migration (stop writers to this identity first).
+        Existing destinations require Linux renameat2(RENAME_EXCHANGE); unsupported
+        platforms fail before publication, rather than attempt a non-atomic fallback.
+        A crash before publication leaves the original untouched; after publication
+        it leaves a complete new identity and possibly a hidden staging directory.
+        """
+        target = self._identity_dir(identity_id)
+        if self._legacy_identity_dir(identity_id) is not None:
+            raise ValueError("Atomic migration into a legacy storage directory is unsupported; use a fresh destination")
+        # Serialize before creating staging files; reject NaN and non-JSON objects.
+        json.dumps([namespaces, memories], allow_nan=False)
+        stage_root = Path(tempfile.mkdtemp(prefix=".portable-", dir=self.root))
+        try:
+            stage = JSONFileBackend(str(stage_root))
+            for namespace, data in namespaces.items():
+                stage.save(identity_id, namespace, data)
+            memory_path = stage._memories_path(identity_id, create=True)
+            stage._write_json(memory_path, memories)
+            prepared = stage._identity_dir(identity_id)
+            if target.exists():
+                self._exchange_directories(prepared, target)
+            else:
+                os.rename(prepared, target)
+            # Publication is the commit point. Do not report a rollback on a
+            # post-commit directory-sync failure; the complete state is visible.
+            try:
+                fd = os.open(self.root, os.O_RDONLY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+            except OSError:
+                _log.exception("Identity restore committed, but storage directory fsync failed")
+        finally:
+            try:
+                shutil.rmtree(stage_root)
+            except OSError:
+                _log.exception("Could not remove portable restore staging directory")
+
+    @staticmethod
+    def _exchange_directories(prepared: Path, target: Path) -> None:
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        exchange = getattr(libc, "renameat2", None)
+        if exchange is None:
+            raise NotImplementedError("Atomic replacement requires renameat2(RENAME_EXCHANGE)")
+        exchange.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        exchange.restype = ctypes.c_int
+        if exchange(-100, os.fsencode(prepared), -100, os.fsencode(target), 2):
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error))
+
     def load(self, identity_id: str, namespace: str) -> Optional[dict[str, Any]]:
         path = self._ns_path(identity_id, namespace)
         if path.exists():
-            envelope = json.loads(path.read_text(encoding="utf-8"))
+            try:
+                text = path.read_text(encoding="utf-8")
+            except OSError as exc:
+                raise NamespaceEnvelopeError(
+                    path=path, reason=f"unreadable: {exc}", namespace=namespace
+                ) from exc
+            if not text.strip():
+                raise NamespaceEnvelopeError(
+                    path=path, reason="empty", namespace=namespace
+                )
+            try:
+                envelope = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise NamespaceEnvelopeError(
+                    path=path, reason="malformed JSON", namespace=namespace
+                ) from exc
             if (
-                envelope.get("format") != "identityos-json-v2"
+                not isinstance(envelope, dict)
+                or envelope.get("format") != "identityos-json-v2"
                 or envelope.get("namespace") != namespace
                 or not isinstance(envelope.get("data"), dict)
             ):
-                raise ValueError(f"Invalid persisted namespace envelope: {namespace}")
+                raise NamespaceEnvelopeError(
+                    path=path, reason="invalid envelope shape", namespace=namespace
+                )
             return envelope["data"]
         legacy_path = self._legacy_ns_path(identity_id, namespace)
         if legacy_path is None:
@@ -336,21 +504,51 @@ class JSONFileBackend(StorageBackend):
         return json.loads(legacy_path.read_text(encoding="utf-8"))
 
     def list_namespaces(self, identity_id: str) -> list[str]:
+        """List readable namespaces for *identity_id*.
+
+        Malformed/empty envelope files are isolated: they are omitted from the
+        returned list and recorded on ``last_namespace_scan_errors`` with a
+        warning log. They are never treated as valid empty namespaces. Explicit
+        ``load()`` of a damaged namespace still raises ``NamespaceEnvelopeError``.
+        """
         namespaces: set[str] = set()
+        errors: list[dict[str, str]] = []
         current = self._identity_dir(identity_id)
         if current.is_dir():
+            # Glob results are already confined to current/; avoid per-file
+            # exists()/resolve() syscalls across thousands of namespace blobs.
             for candidate in current.glob("namespace-*.json"):
-                candidate = self._confined_child(current, candidate.name)
-                envelope = json.loads(candidate.read_text(encoding="utf-8"))
-                namespace = envelope.get("namespace")
-                if envelope.get("format") != "identityos-json-v2" or not isinstance(namespace, str):
-                    raise ValueError(f"Invalid persisted namespace envelope: {candidate.name}")
+                if candidate.is_symlink():
+                    candidate = self._confined_child(current, candidate.name)
+                try:
+                    format_value, namespace = self._read_v2_envelope_labels(candidate)
+                    if format_value != "identityos-json-v2":
+                        raise NamespaceEnvelopeError(
+                            path=candidate, reason=f"unsupported format {format_value!r}"
+                        )
+                except (NamespaceEnvelopeError, OSError, ValueError, TypeError) as exc:
+                    reason = getattr(exc, "reason", None) or str(exc)
+                    issue = {
+                        "identity_id": identity_id,
+                        "path": str(candidate),
+                        "file": candidate.name,
+                        "reason": reason,
+                    }
+                    errors.append(issue)
+                    _log.warning(
+                        "Skipping malformed namespace envelope identity=%s file=%s reason=%s",
+                        identity_id,
+                        candidate.name,
+                        reason,
+                    )
+                    continue
                 namespaces.add(namespace)
         legacy = self._legacy_identity_dir(identity_id)
         if legacy is not None:
             for candidate in legacy.glob("*.json"):
                 if candidate.name not in {"__identity__.json", "__memories__.json"}:
                     namespaces.add(candidate.stem.replace("__", ":"))
+        self.last_namespace_scan_errors = errors
         return sorted(namespaces)
 
     def delete(self, identity_id: str, namespace: str) -> None:

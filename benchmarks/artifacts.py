@@ -159,6 +159,30 @@ def summarize_tasks(tasks: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def recorded_comparison_model(bare, idos, requested: str, version: str) -> str:
+    """Frozen artifacts, not the current CLI model, determine the report label."""
+    records = [record for record in (bare, idos) if record is not None]
+    if not records:
+        return requested
+    models = {record.get("model") for record in records}
+    if None in models or "" in models or len(models) != 1:
+        raise ValueError("frozen comparison must contain one matching recorded model")
+    if any(str(record.get("benchmark_version")) != str(version) for record in records):
+        raise ValueError("frozen comparison benchmark version differs")
+    if bare is not None and idos is not None:
+        if bare.get("mode") != "bare" or idos.get("mode") != "idos":
+            raise ValueError("frozen comparison modes differ")
+        if bare.get("task_ids") != idos.get("task_ids"):
+            raise ValueError("frozen comparison task selections differ")
+        def digest(record):
+            return next((m.get("digest") for m in record.get("environment", {}).get("ollama_models", [])
+                         if m.get("name") == record.get("model")), None)
+        left, right = digest(bare), digest(idos)
+        if left and right and left != right:
+            raise ValueError("frozen comparison model digests differ")
+    return next(iter(models))
+
+
 def write_comparison_report(
     path: Path,
     *,
@@ -167,6 +191,7 @@ def write_comparison_report(
     benchmark_version: str,
     model: str,
 ) -> None:
+    model = recorded_comparison_model(bare, idos, model, benchmark_version)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         _comparison_markdown(bare=bare, idos=idos, benchmark_version=benchmark_version, model=model),

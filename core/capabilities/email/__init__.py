@@ -142,6 +142,9 @@ class EmailCapability(Capability):
                         "items": {"type": "object", "properties": {
                             "path": {"type": "string"},
                             "filename": {"type": "string"},
+                            "content_base64": {"type": "string"},
+                            "sha256": {"type": "string"},
+                            "size": {"type": "integer"},
                         }},
                     },
                 },

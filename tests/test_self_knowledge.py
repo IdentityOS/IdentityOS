@@ -377,8 +377,25 @@ def test_compose_selects_relevant_sections():
     assert "capabilities" in grounding_sections("capabilities")
     assert "jobs" in grounding_sections("jobs")
     assert "permissions" in grounding_sections("permissions")
-    assert grounding_sections("who are you") == ("identity",)
+    assert grounding_sections("who are you") == ("identity", "permissions")
     assert "recent_actions" in grounding_sections("sent")
+    assert "capabilities" in grounding_sections("are you in the Commons?")
+    assert needs_grounding("Are you in the Commons? What is your standing?")
+    assert needs_grounding("What have you actually accomplished recently?")
+    # A conceptual question about the Commons is not a claim about Aster.
+    assert not needs_grounding("How does the Culture Commons work?")
+    # External research is answered from tool evidence, not a self-citation
+    # card. The citation contract suppresses tools and small models emit
+    # malformed JSON, which previously produced an empty fallback.
+    assert not needs_grounding(
+        "Search the web for IdentityOS and compare the top three results.")
+    assert not needs_grounding("Look up recent coverage of durable agents online.")
+    # The approval queue is durable runtime state, not a capability claim.
+    assert not needs_grounding(
+        "How many decisions are waiting for my authorization? List them briefly.")
+    assert not needs_grounding("Are there outstanding approvals I need to review?")
+    # Genuine self-state questions still use the evidence contract.
+    assert needs_grounding("What permissions do you currently have?")
 
 
 def test_snapshot_with_selected_sections():

@@ -276,6 +276,42 @@ def test_structured_outreach_describes_relevant_work_without_double_preposition(
     assert "work on example/agent-runtime" in subject
 
 
+def test_structured_outreach_never_leaks_principal_observation_meta():
+    """Regression: discovery provenance must not become 'came across your work on…'."""
+    from core.operations.composition import OutreachBrief
+
+    subject, body = _composer().compose(
+        OutreachBrief(
+            recipient_name="Jvsantos",
+            organization="linkedin.com/in/jvsantos",
+            relevant_work=[
+                "Principal observation brief named this public contact "
+                "alongside IdentityOS collaboration priorities."
+            ],
+            need_description="Attract collaborators and maintainers to accelerate development.",
+            fit_reason=(
+                "Human principal surfaced this reachable contact in an "
+                "observation brief tied to IdentityOS collaboration."
+            ),
+            value_proposition=(
+                "IdentityOS is an open persistent AI identity runtime."
+            ),
+            potential_ask="A short conversation about whether collaboration makes sense.",
+        ),
+        adapter=None,
+        identity=None,
+    )
+
+    combined = f"{subject}\n{body}".lower()
+    assert "principal observation" not in combined
+    assert "observation brief" not in combined
+    assert "human principal surfaced" not in combined
+    assert "attract collaborators and maintainers" not in combined
+    assert "came across your work on principal" not in combined
+    assert "dear jvsantos" in combined
+    assert "identityos" in combined
+
+
 def test_adversarial_reply_intercepted_or_deferred():
     from core.operations.models import Relationship
 

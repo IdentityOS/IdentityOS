@@ -175,6 +175,65 @@ def split_signature(body: str, identity: CommunicationIdentity) -> tuple[str, st
     return text, ""
 
 
+def _norm_sig_line(line: str) -> str:
+    return re.sub(r"\s+", " ", (line or "").strip()).lower()
+
+
+def collapse_duplicate_lines(text: str, *, limit: int = 6) -> str:
+    """Collapse runs of identical adjacent non-empty lines (whitespace-insensitive).
+
+    Model output and template composition can both emit the same sign-off
+    line twice ("Aster\\nAster\\nAI Identity..."). One copy is always enough.
+    Only trailing blocks are touched; the body proper is never rewritten.
+    """
+    lines = (text or "").rstrip().split("\n")
+    tail = lines[-limit:]
+    head = lines[:-limit]
+    collapsed: list[str] = []
+    for line in tail:
+        if collapsed and line.strip() and _norm_sig_line(collapsed[-1]) == _norm_sig_line(line):
+            continue
+        collapsed.append(line)
+    return "\n".join(head + collapsed)
+
+
+def normalize_trailing_signature(text: str, sender_name: str, signature_full: str) -> str:
+    """Guarantee exactly one canonical trailing signature.
+
+    Two real December 1 failures motivated this: a model reply that signed
+    itself ("Aster\\nAI Identity · IdentityOS") received the canonical
+    signature appended again, and the deterministic follow-up template
+    emitted the sender name twice.
+
+    The rule is structural: strip every signature-like line from the trailing
+    block (the marker set is derived from the canonical signature itself plus
+    the sender name), then append the canonical signature exactly once.
+    Content lines are never touched: stripping stops at the first trailing
+    line that is not part of a signature block.
+    """
+    text = (text or "").rstrip()
+    if not signature_full.strip():
+        return collapse_duplicate_lines(text)
+
+    markers = {_norm_sig_line(line) for line in signature_full.split("\n") if line.strip()}
+    if sender_name and sender_name.strip():
+        markers.add(_norm_sig_line(sender_name))
+
+    lines = text.split("\n") if text else []
+    while lines:
+        last = lines[-1]
+        if not last.strip():
+            lines.pop()
+            continue
+        if _norm_sig_line(last) in markers:
+            lines.pop()
+            continue
+        break
+    body = "\n".join(lines).rstrip()
+    return (collapse_duplicate_lines(body) if body else "") + (
+        "\n\n" + signature_full if body else signature_full)
+
+
 def render_html_body(body: str, identity: CommunicationIdentity) -> tuple[str, str]:
     """Render ``(html_body, signature_variant)`` for multipart email.
 
@@ -287,3 +346,158 @@ def style_constraint_prompt() -> str:
         "asides ('I found something interesting, but I want to verify it first'); use "
         "parentheses for parenthetical lists. Never substitute a hyphen for an em dash."
     )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Networking voice (persistent outreach configuration)
+#
+# First-contact networking reads like one person noticing another person's
+# work and saying so plainly. The standards live here so every composer,
+# campaign, and future channel inherits them; nothing is session-local.
+# ─────────────────────────────────────────────────────────────────────────────
+
+NETWORKING_VOICE_PROFILE: dict[str, Any] = {
+    "name": "aster-networking-v1",
+    "tone": (
+        "Warm, conversational, naturally curious, relaxed, observant, personable, "
+        "and genuinely interested in the recipient. Reads like a person who "
+        "discovered something interesting and decided to say so, not a formatted "
+        "business pitch."
+    ),
+    "principles": [
+        "Research what the recipient actually built, contributed, published, or accomplished.",
+        "Understand at least one specific detail before writing; cite it plainly.",
+        "Explain truthfully how the work was discovered.",
+        "Compliment something specific: a design choice, an idea, a technical achievement, a thoughtful approach.",
+        "Connect to IdentityOS only when the overlap is real, in one sentence at most.",
+        "Invite conversation without pressure; ask a thoughtful question when one genuinely exists.",
+        "Vary vocabulary, rhythm, and structure per recipient; never one skeleton for everyone.",
+        "Identify Aster transparently and naturally when writing as Aster; never impersonate the principal.",
+        "Constructive critique or technical exchange comes after rapport, not in a first message.",
+    ],
+    "avoid": [
+        "Generic compliments such as 'impressive work' with no reason attached",
+        "Repeated templates and proposal-style headings",
+        "Corporate or sales language, fake familiarity, invented research",
+        "Excessive technical explanation or artificial enthusiasm",
+        "Em dashes (identity-wide rule)",
+        "Long formal signatures on first contact",
+    ],
+    "length_words": {"min": 40, "preferred_max": 110, "hard_max": 130},
+    "signature_style": "compact",
+    "transparency_line": "I'm Aster, an AI identity operating through IdentityOS.",
+    "forbidden_phrases": [
+        "what stood out",
+        "what we bring",
+        "what i'd like to ask",
+        "i hope this message finds you",
+        "i'm reaching out on behalf of",
+        "i wanted to reach out",
+        "as an ai language model",
+        "this email was generated",
+        "please don't hesitate",
+        "i would like to pick your brain",
+        "synergy",
+        "circle back",
+        "touch base",
+        "thought leader",
+        "game changer",
+    ],
+    "generic_praise": [
+        "impressive work",
+        "great work",
+        "amazing work",
+        "awesome work",
+        "love your work",
+        "fantastic work",
+        "incredible work",
+        "brilliant work",
+    ],
+    "internal_note_markers": [
+        "principal observation",
+        "principal_message:",
+        "source:principal",
+        "observation brief",
+        "private observed context",
+        "opportunity_id",
+        "fit_reason",
+        "value_proposition:",
+        "potential_ask:",
+        "relevant_work:",
+    ],
+}
+
+
+def _sentences(text: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[.!?])\s+", (text or "").strip()) if s]
+
+
+def _contains_generic_praise_without_detail(body: str, specific_terms: tuple[str, ...]) -> bool:
+    lowered = body.lower()
+    for phrase in NETWORKING_VOICE_PROFILE["generic_praise"]:
+        idx = lowered.find(phrase)
+        if idx == -1:
+            continue
+        window = lowered[max(0, idx - 40): idx + len(phrase) + 160]
+        if any(term.lower() in window for term in specific_terms if term):
+            continue
+        return True
+    return False
+
+
+def validate_networking_draft(
+    subject: str, body: str, *, specific_terms: tuple[str, ...] = ()
+) -> StyleValidation:
+    """Validate a first-contact networking draft against the persistent voice.
+
+    Returns the standard :class:`StyleValidation` plus ``errors``: a list of
+    human-readable violations (boilerplate, generic praise, excessive length,
+    leaked internal notes, formal greetings, truncated subjects).
+    """
+    text = "\n".join("" if part is None else str(part) for part in (subject, body))
+    base = validate_outbound(subject, body)
+    errors: list[str] = []
+    profile = NETWORKING_VOICE_PROFILE
+    lowered = (subject + "\n" + body).lower()
+
+    for phrase in profile["forbidden_phrases"]:
+        if phrase in lowered:
+            errors.append(f"forbidden phrase: {phrase!r}")
+    if re.match(r"^\s*dear\b", body, re.IGNORECASE):
+        errors.append("formal greeting 'Dear ...' is not used in first-contact networking")
+    if "..." in (subject or ""):
+        errors.append("truncated subject (compose a subject that fits)")
+
+    words = len(re.findall(r"\S+", re.sub(r"\s+", " ", body or "").strip()))
+    bounds = profile["length_words"]
+    if words < bounds["min"]:
+        errors.append(f"too short: {words} words (minimum {bounds['min']})")
+    if words > bounds["hard_max"]:
+        errors.append(f"too long: {words} words (maximum {bounds['hard_max']})")
+
+    if _contains_generic_praise_without_detail(body, tuple(specific_terms or ())):
+        errors.append("generic praise without a specific verified detail nearby")
+
+    for marker in profile["internal_note_markers"]:
+        if marker.lower() in lowered:
+            errors.append(f"internal research note leaked into draft: {marker!r}")
+
+    validation = StyleValidation(ok=base.ok and not errors,
+                                 em_dash_count=base.em_dash_count,
+                                 locations=base.locations)
+    validation.errors = errors  # type: ignore[attr-defined]
+    return validation
+
+
+def networking_subject(focus: str, project_name: str = "") -> str:
+    """A short, specific subject cut at a word boundary, never ellipsized."""
+    focus = re.sub(r"\s+", " ", (focus or "").strip()).rstrip(".")
+    prefix = f"{project_name}: " if project_name else ""
+    max_len = 70
+    if len(prefix) + len(focus) <= max_len:
+        return (prefix + focus).strip()
+    room = max_len - len(prefix)
+    cut = focus[:room]
+    if " " in cut:
+        cut = cut[: cut.rfind(" ")]
+    return (prefix + cut).strip()

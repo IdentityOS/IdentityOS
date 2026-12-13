@@ -71,6 +71,10 @@ class MessageDirection(str, Enum):
 class MessageStatus(str, Enum):
     DRAFT = "draft"
     AWAITING_AUTHORIZATION = "awaiting_human_authorization"
+    # A human explicitly approved a draft that the operator may not transmit
+    # itself (e.g. a LinkedIn message). Approval is not delivery: the message
+    # stays APPROVED until independently observed evidence of a manual send.
+    APPROVED = "approved"
     SENT = "sent"
     RECEIVED = "received"
     FAILED = "failed"
@@ -326,6 +330,9 @@ class Relationship:
     created_at: str = field(default_factory=lambda: utcnow().isoformat())
     updated_at: str = field(default_factory=lambda: utcnow().isoformat())
 
+    aliases: list[str] = field(default_factory=list)
+    contact_links: list[dict[str, Any]] = field(default_factory=list)
+
     def touch(self) -> None:
         self.updated_at = utcnow().isoformat()
 
@@ -333,6 +340,8 @@ class Relationship:
         return {
             "id": self.id,
             "display_name": self.display_name,
+            "aliases": list(self.aliases),
+            "contact_links": list(self.contact_links),
             "organization": self.organization,
             "email": self.email,
             "role": self.role,
@@ -361,6 +370,8 @@ class Relationship:
         return cls(
             id=data.get("id") or new_id("rel"),
             display_name=data.get("display_name", ""),
+            aliases=list(data.get("aliases", [])),
+            contact_links=list(data.get("contact_links", [])),
             organization=data.get("organization", ""),
             email=data.get("email", ""),
             role=data.get("role", ""),
@@ -415,6 +426,10 @@ class Message:
     # mode distinguishes ``identity_model_generation`` from ``template_fallback``
     # so a canned reply is never presented as model-backed.
     generation: dict[str, Any] = field(default_factory=dict)
+    # Attachment records carry filename, size, sha256 and (for durable
+    # forwarding across restarts) the exact base64 payload. A filename alone
+    # is never evidence that content was delivered.
+    attachments: list[dict[str, Any]] = field(default_factory=list)
     created_at: str = field(default_factory=lambda: utcnow().isoformat())
 
     def to_dict(self) -> dict[str, Any]:
@@ -439,6 +454,7 @@ class Message:
             "need_id": self.need_id,
             "opportunity_id": self.opportunity_id,
             "generation": dict(self.generation),
+            "attachments": list(self.attachments),
             "created_at": self.created_at,
         }
 
@@ -465,6 +481,7 @@ class Message:
             need_id=data.get("need_id", ""),
             opportunity_id=data.get("opportunity_id", ""),
             generation=dict(data.get("generation", {})),
+            attachments=list(data.get("attachments", [])),
             created_at=data.get("created_at", utcnow().isoformat()),
         )
 

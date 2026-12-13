@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 
@@ -20,6 +20,8 @@ def allowed_roots(config: dict[str, Any]) -> list[Path]:
 def resolve_workspace_path(path: str, config: dict[str, Any]) -> Path:
     """Resolve *path* and reject targets outside configured workspace roots."""
     candidate = Path(path).expanduser()
+    if os.name != "nt" and PureWindowsPath(path).drive:
+        raise ValueError("Use a path in this workspace, not a Windows drive or network path")
     if not candidate.is_absolute():
         candidate = Path.cwd() / candidate
     resolved = candidate.resolve()

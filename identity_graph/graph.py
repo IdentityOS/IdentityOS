@@ -86,6 +86,14 @@ class GraphEdge:
         elif isinstance(self.trust_level, int):
             self.trust_level = TrustLevel(self.trust_level)
 
+    @classmethod
+    def from_dict(cls, data: dict) -> "GraphEdge":
+        fields = dict(data)
+        for key in ("established_at", "last_interaction"):
+            if fields.get(key):
+                fields[key] = datetime.fromisoformat(fields[key])
+        return cls(**fields)
+
     def interact(self) -> None:
         self.last_interaction = datetime.now(timezone.utc).replace(tzinfo=None)
         self.interaction_count += 1
@@ -172,6 +180,18 @@ class IdentityGraph:
             self._adjacency[edge.source_id] = []
         self._adjacency[edge.source_id].append(edge)
         self._edges[edge.id] = edge
+
+    def restore_outgoing(self, identity_id: str, records: list[dict]) -> None:
+        """Restore recorded directed edges without creating new reverse edges."""
+        edges = [GraphEdge.from_dict(record) for record in records]
+        if any(edge.source_id != identity_id for edge in edges):
+            raise ValueError("foreign relationship source")
+        for edge in edges:
+            existing = self._edges.get(edge.id)
+            if existing is not None and existing != edge:
+                raise ValueError("conflicting relationship ID")
+            if existing is None:
+                self._add_edge(edge)
 
     def disconnect(self, source_id: str, target_id: str) -> bool:
         """Remove the directed edge from source to target."""

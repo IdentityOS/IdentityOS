@@ -65,6 +65,8 @@ class FileSystemCapability(Capability):
     def _list_dir(self, path: str = ".", **kwargs: Any) -> dict[str, Any]:
         resolved = resolve_workspace_path(path, self._config)
         if not resolved.is_dir():
+            if resolved.is_file():
+                return {"error": f"Not a directory: {resolved}. Use filesystem.read_file to read this file."}
             return {"error": f"Not a directory: {resolved}"}
         entries = []
         for entry in sorted(os.scandir(resolved), key=lambda e: (not e.is_dir(), e.name)):

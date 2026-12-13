@@ -12,12 +12,29 @@ target that is already known or already contacted.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Optional
 
 from .models import Need, Opportunity, OpportunityStatus
 from .store import OperationsStore, _norm
 
+_EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
+_LINKEDIN_RE = re.compile(
+    r"linkedin\.com/in/([A-Za-z0-9\-_%]+)", re.IGNORECASE
+)
+_OBSERVATION_MARKERS = re.compile(
+    r"\b(context\s+update|observations?\s+only|not\s+an\s+order|"
+    r"standing\s+priorities?|for\s+your\s+awareness|what\s+is\s+observable)\b",
+    re.IGNORECASE,
+)
+_SKIP_EMAIL_SUFFIXES = (
+    "@identityos",
+    "@identityos.local",
+    "noreply@",
+    "no-reply@",
+    "mailer-daemon@",
+)
 
 @dataclass
 class Candidate:
@@ -141,6 +158,166 @@ def candidate_from_mapping(data: dict[str, Any]) -> Candidate:
     return Candidate.from_dict(data)
 
 
+def _skip_email(address: str, *, body: str = "") -> bool:
+    lowered = address.lower()
+    if any(s in lowered for s in _SKIP_EMAIL_SUFFIXES):
+        return True
+    # Operator / principal mailboxes are not outreach targets.
+    local, _, domain = lowered.partition("@")
+    if local.startswith("aster"):
+        return True
+    if local in {
+        "arsenemnz", "a.manzi", "arsene", "arsène", "arsenemanzi",
+        "ddmanzinn", "aandrmanzi", "lacebx",
+    }:
+        return True
+    if domain in {"proton.me", "pm.me", "protonmail.com"} and (
+        "manzi" in local or local.startswith("ars")
+    ):
+        return True
+    # An address that only appears as the principal's open mailbox path
+    # ("ProtonMail thread on X@…") is situational context, not a lead.
+    if body:
+        mailbox_ctx = re.compile(
+            rf"(?:protonmail|inbox|mailbox|thread on|mail on)\s+{re.escape(lowered)}",
+            re.IGNORECASE,
+        )
+        public_ctx = re.compile(
+            rf"(?:public|contact|lists?|email(?:s)?)\s+(?:is\s+|at\s+|:\s*)?{re.escape(lowered)}",
+            re.IGNORECASE,
+        )
+        if mailbox_ctx.search(body) and not public_ctx.search(body):
+            return True
+    return False
+
+def _display_from_linkedin(slug: str) -> str:
+    cleaned = slug.replace("%C3%A8", "e").replace("%c3%a8", "e")
+    return cleaned.replace("-", " ").replace("_", " ").strip().title()
+
+
+class PrincipalObservationSource(CandidateSource):
+    """Surface collaboration leads the principal already made observable.
+
+    Principal Control messages that are explicitly framed as observation briefs
+    (not send orders) may name public contacts. Those contacts become ordinary
+    candidates with evidence pointing at the principal message — discovery and
+    evaluate→act remain authoritative; this source never sends mail.
+    """
+
+    name = "principal-observation"
+
+    def __init__(self, store_getter: Callable[[], OperationsStore], *, limit: int = 12) -> None:
+        self._store_getter = store_getter
+        self._limit = max(1, min(40, int(limit)))
+
+    def search(self, need: Need) -> list[Candidate]:
+        category = (need.category or "").lower()
+        if category and category not in {
+            "collaborators", "adoption", "resources", "partnerships", "outreach", ""
+        }:
+            # Still allow empty/unknown categories used by some need rules.
+            if "collabor" not in category and "partner" not in category and "outreach" not in category:
+                return []
+        try:
+            store = self._store_getter()
+        except Exception:
+            return []
+        from .models import MessageDirection
+        from .principal import CONTROL_CHANNEL, _OBSERVATION_BRIEF_RE
+
+        candidates: list[Candidate] = []
+        seen_emails: set[str] = set()
+        messages = [
+            m for m in store.list_messages()
+            if getattr(m, "channel", "") == CONTROL_CHANNEL
+            and m.direction is MessageDirection.INBOUND
+        ]
+        messages.sort(key=lambda m: m.created_at or "", reverse=True)
+        for message in messages[: self._limit]:
+            body = message.body or ""
+            if not (
+                _OBSERVATION_MARKERS.search(body)
+                or _OBSERVATION_BRIEF_RE.search(body)
+            ):
+                continue
+            linkedin = {
+                _display_from_linkedin(slug): slug
+                for slug in _LINKEDIN_RE.findall(body)
+            }
+            emails = [
+                address for address in _EMAIL_RE.findall(body)
+                if not _skip_email(address, body=body)
+            ]
+            # When a LinkedIn profile and a public contact email co-occur, keep
+            # only third-party addresses (principal mailbox already filtered).
+            for address in emails:
+                key = address.lower()
+                if key in seen_emails:
+                    continue
+                seen_emails.add(key)
+                # Prefer a LinkedIn display name when the brief named one.
+                target = address.split("@", 1)[0].replace(".", " ").title()
+                org = ""
+                contact_url = ""
+                for name, slug in linkedin.items():
+                    first = name.split()[0].lower()
+                    if first and first in body.lower():
+                        target = name
+                        org = f"linkedin.com/in/{slug}"
+                        contact_url = f"https://www.linkedin.com/in/{slug}/"
+                        break
+                if "idos" in body.lower() and "identityos" in body.lower():
+                    org = org or "idOS (distinct from IdentityOS)"
+                # Prefer human names over email-local-part titles when LinkedIn present.
+                if linkedin and target.replace(" ", "").lower() == address.split("@", 1)[0].replace(".", "").lower():
+                    target = next(iter(linkedin.keys()))
+                    slug = linkedin[target]
+                    org = org or f"linkedin.com/in/{slug}"
+                    contact_url = contact_url or f"https://www.linkedin.com/in/{slug}/"
+                # Public-facing fields only: these flow into cold email prose.
+                # Discovery provenance stays in ``evidence`` / ``risks``.
+                public_work: list[str] = []
+                if "idos" in body.lower() and "identityos" in body.lower():
+                    public_work.append("idOS and decentralized identity")
+                if contact_url or (org.startswith("linkedin.com/in/") if org else False):
+                    public_work.append("identity and collaboration work visible on LinkedIn")
+                if not public_work:
+                    domain = address.split("@", 1)[1]
+                    if domain not in {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com"}:
+                        public_work.append(f"work connected to {domain}")
+                fit = (
+                    f"{target}'s public presence overlaps IdentityOS priorities "
+                    f"around persistent identity infrastructure."
+                )
+                candidates.append(
+                    Candidate(
+                        target_name=target,
+                        organization=org or address.split("@", 1)[1],
+                        contact_email=address,
+                        contact_url=contact_url,
+                        channel="email",
+                        category=need.category or "collaborators",
+                        relevant_work=public_work,
+                        evidence=[
+                            f"principal_message:{message.id}",
+                            f"contact_email:{address}",
+                            "source:principal-observation",
+                        ],
+                        fit_reason=fit,
+                        value_proposition=(
+                            "IdentityOS is an open persistent AI identity runtime: "
+                            "memory, capabilities, and continuity across sessions. "
+                            "A short exchange could clarify whether there is a real overlap."
+                        ),
+                        potential_ask="A short conversation about whether collaboration makes sense.",
+                        risks=[
+                            "Principal named a public address; verify it still matches "
+                            "the intended person before treating delivery as success."
+                        ],
+                        confidence=0.58,
+                    )
+                )
+        return candidates
 class OpportunityDiscoverer:
     """Normalizes candidates from sources into deduplicated opportunities."""
 

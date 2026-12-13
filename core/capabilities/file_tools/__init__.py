@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import os
+from pathlib import Path
+import re
 import tempfile
 from typing import Any, Optional
 
@@ -23,6 +26,21 @@ class FileToolsCapability(Capability):
 
     def __init__(self, config: Optional[dict] = None) -> None:
         super().__init__(config)
+        # Optional trusted installation policy, not a model-supplied argument.
+        # This is a narrow exact-output guard, not a general filesystem sandbox.
+        self._write_contract = self._config.get("write_contract")
+        if self._write_contract is not None:
+            contract = self._write_contract
+            if (not isinstance(contract, dict) or set(contract) != {"target", "sha256"}
+                    or not isinstance(contract["target"], str)
+                    or not Path(contract["target"]).is_absolute()
+                    or not isinstance(contract["sha256"], str)
+                    or re.fullmatch(r"[0-9a-f]{64}", contract["sha256"]) is None):
+                raise ValueError("write_contract requires an absolute target and lowercase SHA-256")
+            target = Path(os.path.abspath(contract["target"]))
+            if resolve_workspace_path(str(target), self._config) != target:
+                raise ValueError("write_contract target must be a canonical workspace path")
+            self._write_contract = {"target": target, "sha256": contract["sha256"]}
 
     def install(self, identity_id: str, storage: Any) -> None:
         storage.save(identity_id, "capability.file_tools", {"installed_at": None})
@@ -112,32 +130,62 @@ class FileToolsCapability(Capability):
         if not path:
             return {"error": "path is required"}
         resolved = resolve_workspace_path(path, self._config)
-        os.makedirs(resolved.parent, exist_ok=True)
+        payload = content.encode("utf-8")
+        if self._write_contract is not None:
+            contract = self._write_contract
+            # Validate before any filesystem mutation. Reject aliases and
+            # creation at any location except the caller-approved target.
+            lexical = Path(os.path.abspath(os.path.expanduser(path)))
+            if lexical != contract["target"] or resolved != contract["target"]:
+                raise PermissionError("write_contract denies this output path")
+            if hashlib.sha256(payload).hexdigest() != contract["sha256"]:
+                raise ValueError("write_contract rejects unexpected content digest")
+            if not resolved.parent.is_dir():
+                raise ValueError("write_contract requires an existing output directory")
+            if resolved.exists() or resolved.is_symlink():
+                raise FileExistsError("write_contract output already exists")
+        else:
+            os.makedirs(resolved.parent, exist_ok=True)
         existed = resolved.exists()
         temporary = None
         try:
             # A named file in the same directory allows an atomic replacement
             # on the same filesystem and cleanup if the replacement fails.
             with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=resolved.parent,
+                mode="wb", dir=resolved.parent,
                 prefix=f".{resolved.name}.", delete=False,
             ) as f:
                 temporary = f.name
-                f.write(content)
+                f.write(payload)
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(temporary, resolved)
+            if self._write_contract is not None:
+                # Same-directory link is atomic and cannot clobber a file that
+                # appeared after the existence check. Unsupported filesystems
+                # fail closed rather than falling back to replacement.
+                os.link(temporary, resolved)
+                with resolved.open("rb") as actual:
+                    observed = actual.read(len(payload) + 1)
+                if (len(observed) != len(payload)
+                        or hashlib.sha256(observed).hexdigest() != self._write_contract["sha256"]):
+                    raise OSError("write_contract output verification failed")
+            else:
+                os.replace(temporary, resolved)
         finally:
             if temporary is not None and os.path.exists(temporary):
                 os.unlink(temporary)
         return {
             "path": str(resolved),
-            "bytes_written": len(content.encode("utf-8")),
+            "bytes_written": len(payload),
             "status": "created",
             "operation": "replaced" if existed else "created",
+            **({"verified_sha256": self._write_contract["sha256"]}
+               if self._write_contract is not None else {}),
         }
 
     def _append_file(self, path: str = "", content: str = "", **kwargs: Any) -> dict[str, Any]:
+        if self._write_contract is not None:
+            raise PermissionError("write_contract does not allow append")
         if not path:
             return {"error": "path is required"}
         resolved = resolve_workspace_path(path, self._config)
@@ -152,6 +200,8 @@ class FileToolsCapability(Capability):
         }
 
     def _create_directory(self, path: str = "", **kwargs: Any) -> dict[str, Any]:
+        if self._write_contract is not None:
+            raise PermissionError("write_contract does not allow directory creation")
         if not path:
             return {"error": "path is required"}
         resolved = resolve_workspace_path(path, self._config)

@@ -20,6 +20,7 @@ from .discovery import (
     CallableCandidateSource,
     CandidateSource,
     OpportunityDiscoverer,
+    PrincipalObservationSource,
     SearchCandidateSource,
     StaticCandidateSource,
 )
@@ -53,6 +54,12 @@ from .monitor import (
     InboundDisposition,
     InboundResult,
     classify_intent,
+)
+from .networking import (
+    CAMPAIGN as LINKEDIN_NETWORKING_CAMPAIGN,
+    NetworkingService,
+    Prospect,
+    networking_status,
 )
 from .email_jobs import (
     advance_job,
@@ -126,6 +133,10 @@ __all__ = [
     "FollowUpStatus",
     "InboundDisposition",
     "InboundResult",
+    "LINKEDIN_NETWORKING_CAMPAIGN",
+    "NetworkingService",
+    "Prospect",
+    "networking_status",
     "Message",
     "advance_job",
     "claim_job",
@@ -160,6 +171,7 @@ __all__ = [
     "Relationship",
     "RelationshipStatus",
     "RequirementRule",
+    "PrincipalObservationSource",
     "SearchCandidateSource",
     "SelfMaintenance",
     "StaticCandidateSource",

@@ -247,6 +247,7 @@ class ConversationMonitor:
         principal_domains: Optional[list] = None,
         job: Any = None,
         worker_id: str = "",
+        attachments: Optional[list[dict[str, Any]]] = None,
     ) -> InboundResult:
         if external_id:
             existing = store.find_message_by_external_id(external_id)
@@ -276,7 +277,7 @@ class ConversationMonitor:
                 store, relationship_id=relationship.id if relationship else "",
                 sender_email=sender_email, body=body, subject=subject,
                 thread_id=thread_id, external_id=external_id, in_reply_to=in_reply_to,
-                references=references, raw_body=raw_body,
+                references=references, raw_body=raw_body, attachments=attachments,
             )
             return InboundResult(
                 relationship, message, "ignored", "ignored",
@@ -289,6 +290,7 @@ class ConversationMonitor:
                 store, relationship_id="", sender_email=sender_email, body=body,
                 subject=subject, thread_id=thread_id, external_id=external_id,
                 in_reply_to=in_reply_to, references=references, raw_body=raw_body,
+                attachments=attachments,
             )
             text = f"{subject or ''}\n{body or ''}"
             if _matches_any(_OPT_OUT_PATTERNS, text):
@@ -358,6 +360,7 @@ class ConversationMonitor:
                 store, relationship_id=relationship.id, sender_email=sender_email,
                 body=body, subject=subject, thread_id=thread_id, external_id=external_id,
                 in_reply_to=in_reply_to, references=list(references or []), raw_body=raw_body,
+                attachments=attachments,
             )
             relationship.message_ids.append(message.id)
             if thread_id and thread_id not in relationship.thread_ids:
@@ -799,6 +802,7 @@ class ConversationMonitor:
         self, store: OperationsStore, *, relationship_id: str, sender_email: str,
         body: str, subject: str, thread_id: str, external_id: str,
         in_reply_to: str, references: Optional[list[str]], raw_body: str = "",
+        attachments: Optional[list[dict[str, Any]]] = None,
     ) -> Message:
         # Idempotent: a pre-recorded batch entry (or a reprocessed fetch) is
         # adopted instead of duplicated. Fresh entries record normally.
@@ -820,6 +824,7 @@ class ConversationMonitor:
             in_reply_to=in_reply_to,
             references=list(references or []),
             status=MessageStatus.RECEIVED,
+            attachments=list(attachments or []),
         )
         store.append_message(message)
         return message

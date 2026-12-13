@@ -155,3 +155,9 @@ class ServiceStore:
             self.event(
                 db, identity, "economic_authority", {"limit": amount, "principal_reference": principal_reference}
             )
+
+    def mandatory_compensation(self):
+        if not self.rows("SELECT name FROM sqlite_master WHERE type='table' AND name='economic_policy'"):
+            return False
+        rows=self.rows('SELECT document FROM economic_policy WHERE id=1')
+        return bool(rows and json.loads(rows[0]['document']).get('mandatory_nonzero_compensation'))

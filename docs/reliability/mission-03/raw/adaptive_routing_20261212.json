@@ -1,0 +1,34 @@
+{
+  "probe": "adaptive_routing",
+  "scenarios": 26,
+  "accuracy": 1.0,
+  "correct": 26,
+  "under_escalations": 0,
+  "over_escalations": 0,
+  "confusion": {
+    "direct": {
+      "direct": 6,
+      "grounded": 0,
+      "agentic": 0
+    },
+    "grounded": {
+      "direct": 0,
+      "grounded": 9,
+      "agentic": 0
+    },
+    "agentic": {
+      "direct": 0,
+      "grounded": 0,
+      "agentic": 11
+    }
+  },
+  "cost_tokens_by_level": {
+    "direct": 642,
+    "grounded": 777,
+    "agentic": 1066
+  },
+  "over_escalation_tokens": 0,
+  "under_escalation_tokens": 0,
+  "misroutes": [],
+  "caveat": "Synthetic general scenarios and conservative token estimates; routing accuracy is not a model-success measurement."
+}

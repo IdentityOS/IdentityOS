@@ -1,0 +1,330 @@
+{
+  "planned": 12,
+  "completed": 2,
+  "complete": false,
+  "model": "llama3.2:1b",
+  "model_digest": "baf6a787fdffd633537aa2eb51cfd54cb93ff08e28040095462bb63daf552878",
+  "comparisons": {
+    "bare_to_harness": {
+      "n": 2,
+      "control": "bare",
+      "treatment": "harness",
+      "control_success": 1,
+      "treatment_success": 0,
+      "wins": 0,
+      "losses": 1,
+      "both_pass": 0,
+      "both_fail": 1,
+      "delta_pp": -50.0,
+      "case_bootstrap_ci95_pp": [
+        -100.0,
+        0.0
+      ],
+      "mcnemar_exact_p_exploratory": 1.0,
+      "arm_metrics": {
+        "bare": {
+          "mean_seconds": 4.343284841495915,
+          "p50_seconds": 4.343284841495915,
+          "p95_seconds": 6.071240840989049,
+          "successful_tasks_per_hour": 414.43286951910886,
+          "errors": 0,
+          "provider_calls": 3,
+          "total_tokens": 263
+        },
+        "harness": {
+          "mean_seconds": 54.44536259500455,
+          "p50_seconds": 54.44536259500455,
+          "p95_seconds": 81.88131515700661,
+          "successful_tasks_per_hour": 0.0,
+          "errors": 0,
+          "provider_calls": 9,
+          "total_tokens": 3027
+        }
+      },
+      "mean_latency_ratio": 12.535526584586718
+    },
+    "bare_to_standard": {
+      "n": 2,
+      "control": "bare",
+      "treatment": "idos",
+      "control_success": 1,
+      "treatment_success": 0,
+      "wins": 0,
+      "losses": 1,
+      "both_pass": 0,
+      "both_fail": 1,
+      "delta_pp": -50.0,
+      "case_bootstrap_ci95_pp": [
+        -100.0,
+        0.0
+      ],
+      "mcnemar_exact_p_exploratory": 1.0,
+      "arm_metrics": {
+        "bare": {
+          "mean_seconds": 4.343284841495915,
+          "p50_seconds": 4.343284841495915,
+          "p95_seconds": 6.071240840989049,
+          "successful_tasks_per_hour": 414.43286951910886,
+          "errors": 0,
+          "provider_calls": 3,
+          "total_tokens": 263
+        },
+        "idos": {
+          "mean_seconds": 121.31744858500315,
+          "p50_seconds": 121.31744858500315,
+          "p95_seconds": 198.268343112999,
+          "successful_tasks_per_hour": 0.0,
+          "errors": 0,
+          "provider_calls": 5,
+          "total_tokens": 6277
+        }
+      },
+      "mean_latency_ratio": 27.93218796656656
+    },
+    "bare_to_compact": {
+      "n": 2,
+      "control": "bare",
+      "treatment": "idos_compact",
+      "control_success": 1,
+      "treatment_success": 0,
+      "wins": 0,
+      "losses": 1,
+      "both_pass": 0,
+      "both_fail": 1,
+      "delta_pp": -50.0,
+      "case_bootstrap_ci95_pp": [
+        -100.0,
+        0.0
+      ],
+      "mcnemar_exact_p_exploratory": 1.0,
+      "arm_metrics": {
+        "bare": {
+          "mean_seconds": 4.343284841495915,
+          "p50_seconds": 4.343284841495915,
+          "p95_seconds": 6.071240840989049,
+          "successful_tasks_per_hour": 414.43286951910886,
+          "errors": 0,
+          "provider_calls": 3,
+          "total_tokens": 263
+        },
+        "idos_compact": {
+          "mean_seconds": 120.30247440950188,
+          "p50_seconds": 120.30247440950188,
+          "p95_seconds": 185.02747790199646,
+          "successful_tasks_per_hour": 0.0,
+          "errors": 0,
+          "provider_calls": 5,
+          "total_tokens": 4931
+        }
+      },
+      "mean_latency_ratio": 27.698499822099457
+    },
+    "bare_to_augmented": {
+      "n": 2,
+      "control": "bare",
+      "treatment": "idos_augmented",
+      "control_success": 1,
+      "treatment_success": 0,
+      "wins": 0,
+      "losses": 1,
+      "both_pass": 0,
+      "both_fail": 1,
+      "delta_pp": -50.0,
+      "case_bootstrap_ci95_pp": [
+        -100.0,
+        0.0
+      ],
+      "mcnemar_exact_p_exploratory": 1.0,
+      "arm_metrics": {
+        "bare": {
+          "mean_seconds": 4.343284841495915,
+          "p50_seconds": 4.343284841495915,
+          "p95_seconds": 6.071240840989049,
+          "successful_tasks_per_hour": 414.43286951910886,
+          "errors": 0,
+          "provider_calls": 3,
+          "total_tokens": 263
+        },
+        "idos_augmented": {
+          "mean_seconds": 88.02360981849779,
+          "p50_seconds": 88.02360981849779,
+          "p95_seconds": 147.320853489,
+          "successful_tasks_per_hour": 0.0,
+          "errors": 0,
+          "provider_calls": 3,
+          "total_tokens": 2998
+        }
+      },
+      "mean_latency_ratio": 20.266598445839133
+    },
+    "standard_to_compact": {
+      "n": 2,
+      "control": "idos",
+      "treatment": "idos_compact",
+      "control_success": 0,
+      "treatment_success": 0,
+      "wins": 0,
+      "losses": 0,
+      "both_pass": 0,
+      "both_fail": 2,
+      "delta_pp": 0.0,
+      "case_bootstrap_ci95_pp": [
+        0.0,
+        0.0
+      ],
+      "mcnemar_exact_p_exploratory": 1.0,
+      "arm_metrics": {
+        "idos": {
+          "mean_seconds": 121.31744858500315,
+          "p50_seconds": 121.31744858500315,
+          "p95_seconds": 198.268343112999,
+          "successful_tasks_per_hour": 0.0,
+          "errors": 0,
+          "provider_calls": 5,
+          "total_tokens": 6277
+        },
+        "idos_compact": {
+          "mean_seconds": 120.30247440950188,
+          "p50_seconds": 120.30247440950188,
+          "p95_seconds": 185.02747790199646,
+          "successful_tasks_per_hour": 0.0,
+          "errors": 0,
+          "provider_calls": 5,
+          "total_tokens": 4931
+        }
+      },
+      "mean_latency_ratio": 0.9916337329268007
+    },
+    "compact_to_augmented": {
+      "n": 2,
+      "control": "idos_compact",
+      "treatment": "idos_augmented",
+      "control_success": 0,
+      "treatment_success": 0,
+      "wins": 0,
+      "losses": 0,
+      "both_pass": 0,
+      "both_fail": 2,
+      "delta_pp": 0.0,
+      "case_bootstrap_ci95_pp": [
+        0.0,
+        0.0
+      ],
+      "mcnemar_exact_p_exploratory": 1.0,
+      "arm_metrics": {
+        "idos_compact": {
+          "mean_seconds": 120.30247440950188,
+          "p50_seconds": 120.30247440950188,
+          "p95_seconds": 185.02747790199646,
+          "successful_tasks_per_hour": 0.0,
+          "errors": 0,
+          "provider_calls": 5,
+          "total_tokens": 4931
+        },
+        "idos_augmented": {
+          "mean_seconds": 88.02360981849779,
+          "p50_seconds": 88.02360981849779,
+          "p95_seconds": 147.320853489,
+          "successful_tasks_per_hour": 0.0,
+          "errors": 0,
+          "provider_calls": 3,
+          "total_tokens": 2998
+        }
+      },
+      "mean_latency_ratio": 0.7316857799522152
+    }
+  },
+  "categories": {
+    "arithmetic": {
+      "n": 1,
+      "control": "bare",
+      "treatment": "idos_augmented",
+      "control_success": 0,
+      "treatment_success": 0,
+      "wins": 0,
+      "losses": 0,
+      "both_pass": 0,
+      "both_fail": 1,
+      "delta_pp": 0.0,
+      "case_bootstrap_ci95_pp": [
+        0.0,
+        0.0
+      ],
+      "mcnemar_exact_p_exploratory": 1.0,
+      "arm_metrics": {
+        "bare": {
+          "mean_seconds": 2.615328842002782,
+          "p50_seconds": 2.615328842002782,
+          "p95_seconds": 2.615328842002782,
+          "successful_tasks_per_hour": 0.0,
+          "errors": 0,
+          "provider_calls": 1,
+          "total_tokens": 64
+        },
+        "idos_augmented": {
+          "mean_seconds": 28.726366147995577,
+          "p50_seconds": 28.726366147995577,
+          "p95_seconds": 28.726366147995577,
+          "successful_tasks_per_hour": 0.0,
+          "errors": 0,
+          "provider_calls": 1,
+          "total_tokens": 843
+        }
+      },
+      "mean_latency_ratio": 10.983844817769581
+    },
+    "recall": {
+      "n": 0
+    },
+    "correction": {
+      "n": 0
+    },
+    "restart": {
+      "n": 0
+    },
+    "unknown": {
+      "n": 1,
+      "control": "bare",
+      "treatment": "idos_augmented",
+      "control_success": 1,
+      "treatment_success": 0,
+      "wins": 0,
+      "losses": 1,
+      "both_pass": 0,
+      "both_fail": 0,
+      "delta_pp": -100.0,
+      "case_bootstrap_ci95_pp": [
+        -100.0,
+        -100.0
+      ],
+      "mcnemar_exact_p_exploratory": 1.0,
+      "arm_metrics": {
+        "bare": {
+          "mean_seconds": 6.071240840989049,
+          "p50_seconds": 6.071240840989049,
+          "p95_seconds": 6.071240840989049,
+          "successful_tasks_per_hour": 592.9595109611125,
+          "errors": 0,
+          "provider_calls": 2,
+          "total_tokens": 199
+        },
+        "idos_augmented": {
+          "mean_seconds": 147.320853489,
+          "p50_seconds": 147.320853489,
+          "p95_seconds": 147.320853489,
+          "successful_tasks_per_hour": 0.0,
+          "errors": 0,
+          "provider_calls": 2,
+          "total_tokens": 2155
+        }
+      },
+      "mean_latency_ratio": 24.265361455336432
+    },
+    "file": {
+      "n": 0
+    }
+  },
+  "restart_transcript_control": {
+    "n": 0
+  }
+}
