@@ -20,6 +20,8 @@ embeddings, search, and consolidation.
 from __future__ import annotations
 
 import json
+import heapq
+import itertools
 import math
 import os
 import re
@@ -181,6 +183,10 @@ class MemoryStats:
 # Upper bound on records scored for one query. Lookup starts from the rarest
 # query terms, so this bounds the hot path without scanning the corpus.
 _CANDIDATE_CAP = 2000
+# Bounded recent-record heaps. Recent retrieval only ever needs a handful of
+# records; keeping a small per-scope heap makes it independent of corpus size.
+_RECENT_KEEP = 128
+_SESSION_RECENT_KEEP = 64
 
 _QUERY_STOPWORDS = frozenset("a an the i me my you your is are was were be been to of in on at for from with and or it this that what which who how do does did can could would should please tell about".split())
 
@@ -245,6 +251,15 @@ class MemoryStore:
         # Token -> fragment ids. Built lazily from the in-process fragments and
         # maintained on add/remove so a hot query never scans every record.
         self._index: dict[str, set[str]] = {}
+        # Scope -> token -> fragment ids. Lookup starts from the caller's
+        # visible scopes so foreign records cannot crowd authorized candidates
+        # out of the bounded candidate set.
+        self._scope_index: dict[tuple[str, str], dict[str, set[str]]] = {}
+        # Bounded heaps of recent records. Stale entries are ignored on read.
+        self._scope_recent: dict[tuple[str, str], list[tuple[float, str]]] = {}
+        self._scope_recent_interactions: dict[tuple[str, str], list[tuple[float, str]]] = {}
+        self._session_recent: dict[str, list[tuple[float, str]]] = {}
+        self._session_recent_interactions: dict[str, list[tuple[float, str]]] = {}
         self._index_ready = False
 
     # ── Lexical index ────────────────────────────────────────────────────────
@@ -254,23 +269,72 @@ class MemoryStore:
         return memory_query_terms(" ".join([fragment.content or "", *fragment.tags]))
 
     def _index_add(self, fragment: MemoryFragment) -> None:
+        scope = (fragment.identity_id, fragment.user_id)
+        scoped = self._scope_index.setdefault(scope, {})
         for token in self._tokens(fragment):
             self._index.setdefault(token, set()).add(fragment.id)
+            scoped.setdefault(token, set()).add(fragment.id)
+        self._remember_recent(fragment)
 
     def _index_remove(self, fragment: MemoryFragment) -> None:
+        scope = (fragment.identity_id, fragment.user_id)
+        scoped = self._scope_index.get(scope, {})
         for token in self._tokens(fragment):
             bucket = self._index.get(token)
             if bucket is not None:
                 bucket.discard(fragment.id)
                 if not bucket:
                     self._index.pop(token, None)
+            scoped_bucket = scoped.get(token)
+            if scoped_bucket is not None:
+                scoped_bucket.discard(fragment.id)
+                if not scoped_bucket:
+                    scoped.pop(token, None)
+
+    @staticmethod
+    def _recent_key(fragment: MemoryFragment) -> tuple[float, str]:
+        try:
+            timestamp = fragment.created_at.timestamp()
+        except (AttributeError, ValueError, OSError):
+            timestamp = 0.0
+        return (timestamp, fragment.id)
+
+    @staticmethod
+    def _push_recent(heap_map: dict, key, fragment: MemoryFragment, keep: int) -> None:
+        heap = heap_map.setdefault(key, [])
+        heapq.heappush(heap, MemoryStore._recent_key(fragment))
+        if len(heap) > keep:
+            heapq.heappop(heap)
+
+    def _remember_recent(self, fragment: MemoryFragment) -> None:
+        scope = (fragment.identity_id, fragment.user_id)
+        self._push_recent(self._scope_recent, scope, fragment, _RECENT_KEEP)
+        if "interaction" in (fragment.tags or []):
+            self._push_recent(self._scope_recent_interactions, scope, fragment, _RECENT_KEEP)
+        if fragment.session_id:
+            self._push_recent(self._session_recent, fragment.session_id, fragment,
+                              _SESSION_RECENT_KEEP)
+            if "interaction" in (fragment.tags or []):
+                self._push_recent(self._session_recent_interactions, fragment.session_id,
+                                  fragment, _SESSION_RECENT_KEEP)
 
     def _ensure_index(self) -> None:
         if self._index_ready:
             return
         self._index = {}
+        self._scope_index = {}
+        self._scope_recent = {}
+        self._scope_recent_interactions = {}
+        self._session_recent = {}
+        self._session_recent_interactions = {}
         for fragment in self._fragments.values():
-            self._index_add(fragment)
+            # Update both indexes and recent heaps without scanning on reads.
+            scope = (fragment.identity_id, fragment.user_id)
+            scoped = self._scope_index.setdefault(scope, {})
+            for token in self._tokens(fragment):
+                self._index.setdefault(token, set()).add(fragment.id)
+                scoped.setdefault(token, set()).add(fragment.id)
+            self._remember_recent(fragment)
         self._index_ready = True
 
     def reindex(self) -> None:
@@ -373,6 +437,93 @@ class MemoryStore:
         )
         return sorted_frags[:n]
 
+    def _valid_recent(self, heaps, identity_id: str, user_id: Optional[str],
+                      n: int, tag: Optional[str] = None) -> List[MemoryFragment]:
+        entries: list[tuple[float, str]] = []
+        for heap in heaps:
+            entries.extend(heap)
+        if not entries or n <= 0:
+            return []
+        result: list[MemoryFragment] = []
+        seen: set[str] = set()
+        for _, fragment_id in heapq.nlargest(len(entries), entries):
+            if fragment_id in seen:
+                continue
+            fragment = self._fragments.get(fragment_id)
+            if fragment is None:
+                continue
+            if identity_id and fragment.identity_id != identity_id:
+                continue
+            if user_id is not None and fragment.user_id not in (user_id, ""):
+                continue
+            if tag is not None and tag not in (fragment.tags or []):
+                continue
+            seen.add(fragment_id)
+            result.append(fragment)
+            if len(result) >= n:
+                break
+        result.sort(key=lambda item: item.created_at, reverse=True)
+        return result
+
+    def recent_scoped(
+        self,
+        identity_id: str,
+        user_id: Optional[str],
+        n: int = 10,
+        *,
+        interactions_only: bool = False,
+        tag: Optional[str] = None,
+    ) -> List[MemoryFragment]:
+        """Return recent visible records without materializing the whole scope."""
+        self._ensure_index()
+        heap_map = (self._scope_recent_interactions if interactions_only
+                    else self._scope_recent)
+        if identity_id and user_id is not None:
+            heaps = [heap_map.get((identity_id, user_id), [])]
+            if user_id:
+                heaps.append(heap_map.get((identity_id, ""), []))
+        elif identity_id:
+            heaps = [heap for key, heap in heap_map.items() if key[0] == identity_id]
+        else:
+            heaps = list(heap_map.values())
+        return self._valid_recent(heaps, identity_id, user_id, n, tag=tag)
+
+    def recent_session(
+        self,
+        session_id: str,
+        identity_id: str,
+        user_id: Optional[str],
+        n: int = 10,
+        *,
+        interactions_only: bool = False,
+        tag: Optional[str] = None,
+    ) -> List[MemoryFragment]:
+        """Return recent records from one session, bounded by the session heap."""
+        if not session_id:
+            return []
+        self._ensure_index()
+        heap_map = (self._session_recent_interactions if interactions_only
+                    else self._session_recent)
+        return self._valid_recent(
+            [heap_map.get(session_id, [])], identity_id, user_id, n, tag=tag
+        )
+
+    def peek_scoped(
+        self,
+        fragment_id: str,
+        identity_id: str,
+        user_id: Optional[str] = None,
+    ) -> Optional[MemoryFragment]:
+        """Direct, non-touching lookup that never crosses the authorized scope."""
+        fragment = self.peek(fragment_id)
+        if fragment is None:
+            return None
+        if identity_id and fragment.identity_id != identity_id:
+            return None
+        if user_id is not None and fragment.user_id not in (user_id, ""):
+            return None
+        return fragment
+
     def most_important(self, identity_id: str = "", n: int = 10) -> List[MemoryFragment]:
         """Return the n most important fragments, optionally filtered by identity."""
         frags = list(self._fragments.values())
@@ -394,37 +545,68 @@ class MemoryStore:
     ) -> List[MemoryFragment]:
         """Rank visible records by lexical query coverage, then importance.
 
-        Uses backend-aware reads so an empty in-process cache after restart
-        does not hide persisted SQLite memories.
+        Candidate lookup starts from the caller's visible scope index rather
+        than the global posting lists, so records owned by another user or
+        identity cannot occupy the bounded candidate set. All query terms still
+        score the resulting candidates; only lookup is narrowed.
         """
         terms = memory_query_terms(query)
         if limit <= 0 or not terms:
             return []
         self._ensure_index()
         scoring_terms = expand_query_terms(terms)
-        # Candidate generation is bounded: rarest terms are expanded first so a
-        # token present in most records cannot force a corpus-wide scan. All
-        # query terms still score the resulting candidates; only lookup is
-        # narrowed. The cap is independent of corpus size.
-        posting = {token: self._index.get(token, ()) for token in scoring_terms}
-        common = max(64, int(len(self._fragments) * 0.2))
-        large: list = []
+        if identity_id and user_id is not None:
+            keys = [(identity_id, user_id)]
+            if user_id:
+                keys.append((identity_id, ""))
+        elif identity_id:
+            keys = [key for key in self._scope_index if key[0] == identity_id]
+        else:
+            keys = list(self._scope_index)
+        indexes = [self._scope_index.get(key, {}) for key in keys]
+        if not indexes:
+            return []
+        if identity_id and user_id is not None:
+            users = self._scopes.get(identity_id, {})
+            scope_count = len(users.get(user_id, {})) + (len(users.get("", {})) if user_id else 0)
+        elif identity_id:
+            scope_count = sum(len(bucket) for bucket in self._scopes.get(identity_id, {}).values())
+        else:
+            scope_count = len(self._fragments)
+        sizes = {
+            token: sum(len(index.get(token, ())) for index in indexes)
+            for token in scoring_terms
+        }
+        common = max(64, int(scope_count * 0.2))
         candidates: set[str] = set()
-        for token in sorted(posting, key=lambda item: len(posting[item])):
-            bucket = posting[token]
-            if not bucket:
+        large: list[str] = []
+        # Rarest terms first. A token present in most of the visible scope is
+        # retained only as a last-resort fallback so it cannot force a scan.
+        for token in sorted(scoring_terms, key=lambda item: sizes.get(item, 0)):
+            size = sizes.get(token, 0)
+            if not size:
                 continue
-            if len(bucket) > common:
-                # A token in >20% of records cannot discriminate; keep it as a
-                # last-resort fallback but never let it force a corpus scan.
-                large.append(bucket)
+            if size > common:
+                large.append(token)
                 continue
-            candidates.update(bucket)
+            for index in indexes:
+                remaining = _CANDIDATE_CAP - len(candidates)
+                if remaining <= 0:
+                    break
+                bucket = index.get(token)
+                if bucket:
+                    candidates.update(itertools.islice(iter(bucket), remaining))
             if len(candidates) >= _CANDIDATE_CAP:
                 break
         if not candidates and large:
-            smallest = min(large, key=len)
-            candidates = set(sorted(smallest)[:_CANDIDATE_CAP])
+            token = min(large, key=lambda item: sizes[item])
+            for index in indexes:
+                remaining = _CANDIDATE_CAP - len(candidates)
+                if remaining <= 0:
+                    break
+                bucket = index.get(token)
+                if bucket:
+                    candidates.update(itertools.islice(iter(bucket), remaining))
         frags = [self._fragments[fid] for fid in candidates if fid in self._fragments]
         if identity_id:
             frags = [f for f in frags if f.identity_id == identity_id]
@@ -673,6 +855,14 @@ class PersistentMemoryStore(MemoryStore):
             CREATE INDEX IF NOT EXISTS idx_core_memories_identity_user
             ON core_memories (identity_id, user_id)
         """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_core_memories_recent
+            ON core_memories (identity_id, user_id, created_at)
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_core_memories_session
+            ON core_memories (session_id, created_at)
+        """)
         conn.commit()
         conn.close()
 
@@ -797,6 +987,96 @@ class PersistentMemoryStore(MemoryStore):
             return [self._row_to_fragment(row) for row in rows]
         finally:
             conn.close()
+
+    def recent_scoped(
+        self,
+        identity_id: str,
+        user_id: Optional[str],
+        n: int = 10,
+        *,
+        interactions_only: bool = False,
+        tag: Optional[str] = None,
+    ) -> List[MemoryFragment]:
+        """Recent visible records without loading the whole table."""
+        if n <= 0:
+            return []
+        clauses = ["identity_id = ?"]
+        args: list = [identity_id]
+        if user_id is not None:
+            clauses.append("user_id IN (?, '')")
+            args.append(user_id)
+        if interactions_only:
+            clauses.append("tags LIKE ?")
+            args.append('%"interaction"%')
+        if tag:
+            clauses.append("tags LIKE ?")
+            args.append(f'%"{tag}"%')
+        sql = ("SELECT * FROM core_memories WHERE " + " AND ".join(clauses)
+               + " ORDER BY created_at DESC LIMIT ?")
+        args.append(int(n))
+        conn = sqlite3.connect(self.db_path)
+        try:
+            rows = conn.execute(sql, tuple(args)).fetchall()
+        finally:
+            conn.close()
+        return [self._row_to_fragment(row) for row in rows]
+
+    def recent_session(
+        self,
+        session_id: str,
+        identity_id: str,
+        user_id: Optional[str],
+        n: int = 10,
+        *,
+        interactions_only: bool = False,
+        tag: Optional[str] = None,
+    ) -> List[MemoryFragment]:
+        """Recent records from one session, using the session index."""
+        if not session_id or n <= 0:
+            return []
+        clauses = ["session_id = ?", "identity_id = ?"]
+        args: list = [session_id, identity_id]
+        if user_id is not None:
+            clauses.append("user_id IN (?, '')")
+            args.append(user_id)
+        if interactions_only:
+            clauses.append("tags LIKE ?")
+            args.append('%"interaction"%')
+        if tag:
+            clauses.append("tags LIKE ?")
+            args.append(f'%"{tag}"%')
+        sql = ("SELECT * FROM core_memories WHERE " + " AND ".join(clauses)
+               + " ORDER BY created_at DESC LIMIT ?")
+        args.append(int(n))
+        conn = sqlite3.connect(self.db_path)
+        try:
+            rows = conn.execute(sql, tuple(args)).fetchall()
+        finally:
+            conn.close()
+        return [self._row_to_fragment(row) for row in rows]
+
+    def peek_scoped(
+        self,
+        fragment_id: str,
+        identity_id: str,
+        user_id: Optional[str] = None,
+    ) -> Optional[MemoryFragment]:
+        """Direct SQL lookup constrained to the authorized scope."""
+        conn = sqlite3.connect(self.db_path)
+        try:
+            row = conn.execute(
+                "SELECT * FROM core_memories WHERE id = ?", (fragment_id,)
+            ).fetchone()
+        finally:
+            conn.close()
+        if not row:
+            return None
+        fragment = self._row_to_fragment(row)
+        if identity_id and fragment.identity_id != identity_id:
+            return None
+        if user_id is not None and fragment.user_id not in (user_id, ""):
+            return None
+        return fragment
 
     def _ensure_index(self) -> None:
         """Warm the in-process lexical index from SQLite once after restart.

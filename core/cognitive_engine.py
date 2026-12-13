@@ -684,13 +684,6 @@ class ContextComposer:
         user_id: Optional[str] = None,
         ctx: Optional["ComposedContext"] = None,
     ) -> str:
-        if identity_id and user_id is not None:
-            all_frags = store.by_user(identity_id, user_id)
-        else:
-            all_frags = store.by_identity(identity_id) if identity_id else store.all()
-        if not all_frags:
-            return ""
-
         lines: list[str] = []
         sources: list[tuple[str, str, int]] = []
 
@@ -700,48 +693,55 @@ class ContextComposer:
                 sources.append((category, fragment.id, len(lines)))
 
         # ── 1. WORKING MEMORY (Recent Conversation) ──────────────────────
-        recent_interactions = [
-            f for f in all_frags 
-            if "interaction" in (f.tags or [])
-        ]
-        recent_interactions.sort(
-            key=lambda x: getattr(x, 'created_at', datetime.min.replace(tzinfo=timezone.utc)), 
-            reverse=True
-        )
-        
-        if self.compact_context and session_id:
-            # A new task should not inherit four arbitrary prior interactions.
-            # Preserve the current conversation. If it is empty, keep one
-            # recent prior turn for short or elliptical follow-ups; other
-            # previous-session records must compete in historical retrieval.
-            current = [f for f in recent_interactions if f.session_id == session_id]
-            working_memory = current[:4] if current else recent_interactions[:1]
+        # The store exposes bounded recent views over its own index. Never
+        # materialize the whole user/identity history just to find four turns.
+        if session_id:
+            current = store.recent_session(
+                session_id, identity_id, user_id, n=4, interactions_only=True
+            )
+            working_memory = current[:4] if current else store.recent_scoped(
+                identity_id, user_id, n=1, interactions_only=True
+            )
         else:
-            working_memory = recent_interactions[:4]
-        
+            working_memory = store.recent_scoped(
+                identity_id, user_id, n=4, interactions_only=True
+            )
+        working_memory = sorted(
+            working_memory,
+            key=lambda item: getattr(item, "created_at", datetime.min.replace(tzinfo=timezone.utc)),
+        )
         if working_memory:
             lines.append("## Recent Conversation (Working Memory)")
-            for frag in reversed(working_memory):
+            for frag in working_memory:
                 add_fragment(frag, "recent", f"  {frag.content}")
             lines.append("")
 
-        recent_ids = {f.id for f in working_memory}
+        included_ids = {f.id for f in working_memory}
 
         # ── 2. LONG-TERM / SEMANTIC MEMORY ───────────────────────────────
         if not session_id:
-            searchable = [f for f in all_frags if f.id not in recent_ids]
-            scored = [(f, self._score_memory(f, query)) for f in searchable]
-            scored.sort(key=lambda x: x[1], reverse=True)
-            
-            relevant_past = [(frag, sc) for frag, sc in scored[:top_k] if sc > 1.5]
-            if relevant_past:
-                lines.append("## Relevant Past Memories")
-                for frag, sc in relevant_past:
-                    add_fragment(frag, "memory", f"  [{frag.memory_type.value.upper()}] {frag.content}")
-                lines.append("")
+            if query and top_k > 0:
+                candidates = store.search_keywords(
+                    query, identity_id=identity_id, limit=max(top_k * 4, top_k),
+                    user_id=user_id,
+                )
+                scored = [(f, self._score_memory(f, query))
+                          for f in candidates if f.id not in included_ids]
+                scored.sort(key=lambda x: x[1], reverse=True)
+                relevant_past = [(frag, sc) for frag, sc in scored[:top_k] if sc > 1.5]
+                if relevant_past:
+                    lines.append("## Relevant Past Memories")
+                    for frag, sc in relevant_past:
+                        add_fragment(frag, "memory", f"  [{frag.memory_type.value.upper()}] {frag.content}")
+                        included_ids.add(frag.id)
+                    lines.append("")
         else:
-            current_frags = [f for f in all_frags if f.session_id == session_id and f.id not in recent_ids]
-            past_frags = [f for f in all_frags if f.session_id != session_id and f.id not in recent_ids]
+            current_frags = [
+                f for f in store.recent_session(
+                    session_id, identity_id, user_id, n=max(top_k * 4, 8)
+                )
+                if f.id not in included_ids
+            ]
 
             if current_frags:
                 scored = [(f, self._score_memory(f, query)) for f in current_frags]
@@ -749,15 +749,24 @@ class ContextComposer:
                 lines.append("## This Conversation")
                 for frag, sc in scored[:top_k]:
                     add_fragment(frag, "memory", f"  [{frag.memory_type.value.upper()}] {frag.content}")
+                    included_ids.add(frag.id)
                 lines.append("")
 
-            if past_frags and query and top_k > 0:
-                from heapq import nlargest
+            if query and top_k > 0:
                 import re
+                from heapq import nlargest
                 from .memory import memory_query_match, memory_query_terms
 
                 explicit = re.search(r"\b(before|previous|earlier|last time|remember|past)\b", query, re.I)
                 terms = memory_query_terms(query)
+                candidates = store.search_keywords(
+                    query, identity_id=identity_id, limit=max(12, top_k * 4),
+                    user_id=user_id,
+                )
+                past_frags = [
+                    f for f in candidates
+                    if f.session_id != session_id and f.id not in included_ids
+                ]
                 matches = ((memory_query_match(f, terms), f) for f in past_frags)
                 # A new-session task can refer to old work without saying "remember".
                 # Do not surface unrelated historical records on ordinary requests.
@@ -768,24 +777,25 @@ class ContextComposer:
                     lines.append("## Past Conversations (NOT this session)")
                     for _, _, frag in selected:
                         add_fragment(frag, "memory", f"  [{frag.memory_type.value.upper()}] {frag.content}")
+                        included_ids.add(frag.id)
 
-        if (self.compact_context and sources and top_k > 0
-                and identity_id and user_id is not None):
-            # Follow explicit one-hop links only inside the already authorized
-            # candidate set. Do not infer links from equal content or disclose
-            # an out-of-scope/missing record's existence. This is related
-            # evidence, not proof that a record is authoritative or current.
-            visible = {f.id: f for f in all_frags}
-            included = {id_ for _, id_, _ in sources}
+        if (self.compact_context and sources and top_k > 0):
+            # Follow explicit one-hop links with scoped direct lookups. Do not
+            # infer links from equal content or disclose an out-of-scope/missing
+            # record's existence. This is related evidence, not proof that a
+            # record is authoritative or current.
             related = []
             for _, id_, _ in list(sources):
-                fragment = visible.get(id_)
+                fragment = store.peek_scoped(id_, identity_id, user_id)
                 if fragment is None:
                     continue
                 for linked_id in fragment.related_memory_ids:
-                    if linked_id in visible and linked_id not in included:
-                        included.add(linked_id)
-                        related.append(visible[linked_id])
+                    if linked_id in included_ids:
+                        continue
+                    linked = store.peek_scoped(linked_id, identity_id, user_id)
+                    if linked is not None:
+                        included_ids.add(linked_id)
+                        related.append(linked)
             if related:
                 lines.append("")
                 lines.append("## Linked historical evidence (check dates and corrections)")
