@@ -94,3 +94,51 @@ def test_execution_without_an_independent_condition_is_not_completion(tmp_path):
 
     failed = verify_completion(receipt, [check_exists(path), check_integrity(path, "0" * 64)])
     assert not failed.passed
+
+
+def test_executive_completion_propagates_executed_but_unverified():
+    from core.executive.engine import ExecutiveRuntime
+    from core.executive.models import Evidence, TaskStatus, TaskStepStatus
+    from runtime.persistence import InMemoryBackend
+
+    engine = ExecutiveRuntime(InMemoryBackend())
+    task = engine.start_task("Write the report", "lab", steps=[{"action": "write_file", "description": "write the report"}])
+    task.steps[0].status = TaskStepStatus.COMPLETED
+    task.evidence.append(Evidence(step="write_file", label="receipt",
+                                  detail="wrote file", success=True,
+                                  data={"path": "report.txt"}))
+    from core.executive.state import transition
+    transition(task, TaskStatus.RUNNING)
+    engine.store.save(task)
+    completed = engine.complete_task("lab", task.task_id)
+
+    assert completed.status is TaskStatus.COMPLETED
+    verification = completed.completion_result["verification"]
+    assert verification["status"] == "unverified"
+    assert any("executed_but_unverified" in check["detail"]
+               for check in verification["checks"])
+
+
+def test_executive_completion_with_acceptance_is_verified():
+    from core.executive.engine import ExecutiveRuntime
+    from core.executive.models import Evidence, TaskStepStatus
+    from runtime.persistence import InMemoryBackend
+
+    engine = ExecutiveRuntime(InMemoryBackend())
+    task = engine.start_task(
+        "Write the report", "lab", steps=[{"action": "write_file", "description": "write the report"}],
+        acceptance=[{"step": "write_file", "path": "receipt.success"}],
+    )
+    task.steps[0].status = TaskStepStatus.COMPLETED
+    task.steps[0].result = {"receipt": {"success": True}}
+    task.evidence.append(Evidence(step="write_file", label="receipt",
+                                  detail="wrote file", success=True))
+    from core.executive.state import transition
+    from core.executive.models import TaskStatus
+    transition(task, TaskStatus.RUNNING)
+    engine.store.save(task)
+    completed = engine.complete_task("lab", task.task_id)
+
+    verification = completed.completion_result["verification"]
+    assert verification["status"] == "verified"
+    assert completed.completion_result["acceptance"][0]["ok"] is True

@@ -43,8 +43,25 @@ def test_catalog_uses_short_stable_names_and_renders_a_tiny_protocol():
     assert "- read_file {path:string}" in text
     assert "- write_file {path:string, content:string}" in text
     assert "DONE" in text
+    assert "DONE is not an answer" in text
+    assert "never reply DONE instead of the requested answer" in text
     # Full JSON schemas are not dumped into the prompt.
     assert '"additionalProperties"' not in text
+    # Short descriptions are progressive disclosure for small catalogs only.
+    assert "- read_file {path:string} — Read a file" in text
+
+
+def test_protocol_hides_descriptions_for_a_large_catalog():
+    tools = []
+    for index in range(16):
+        tools.append({"type": "function", "function": {
+            "name": f"provider_{index}__run_{index}",
+            "description": "A long description that should not cost prompt tokens",
+            "parameters": {"type": "object", "properties": {"path": {"type": "string"}}},
+        }})
+    text = render_action_protocol(tools)
+    assert "long description" not in text
+    assert text.count("ACTION: <name> <json-object>") == 1
 
 
 def test_parse_accepts_one_action_line_and_validates_against_the_contract():
@@ -107,13 +124,14 @@ def test_adapter_executes_a_valid_action_through_the_gateway():
     adapter, completions = _adapter([
         'ACTION: read_file {"path": "draft.csv"}',
         "DONE",
+        "draft.csv",
     ])
     output = adapter.generate(
         "system", "Finish the report.", SimpleNamespace(id="lab"),
         tools=[READ, WRITE], execute_tool=execute, max_tokens=32, retries=1,
     )
 
-    assert output == "DONE"
+    assert output == "draft.csv"
     assert executed == [("filesystem__read_file", {"path": "draft.csv"})]
     # The first request carries the compact protocol and no native schemas.
     first = completions.calls[0]
@@ -121,6 +139,8 @@ def test_adapter_executes_a_valid_action_through_the_gateway():
     assert "tools" not in first
     # The model sees the observed result before its next decision.
     assert "TOOL RESULT" in completions.calls[1]["messages"][-1]["content"]
+    # A completion marker never replaces the requested answer.
+    assert "DONE ended the task but contains no answer" in completions.calls[2]["messages"][-1]["content"]
 
 
 def test_adapter_returns_a_correction_without_executing_invalid_actions():
@@ -133,17 +153,21 @@ def test_adapter_returns_a_correction_without_executing_invalid_actions():
     adapter, completions = _adapter([
         "ACTION: write_file {\"path\": \"out.csv\"}",  # missing content
         "DONE",
+        "UNKNOWN",
     ])
     output = adapter.generate(
         "system", "Finish the report.", SimpleNamespace(id="lab"),
         tools=[READ, WRITE], execute_tool=execute, max_tokens=32, retries=1,
     )
 
-    assert output == "DONE"
+    assert output == "UNKNOWN"
     assert executed == []
     correction = completions.calls[1]["messages"][-1]["content"]
-    assert "could not be executed" in correction
-    assert "content" in correction
+    # FakeCompletions shares the message list, so assert against history.
+    history = [message["content"] for message in completions.calls[-1]["messages"]]
+    assert any("could not be executed" in text for text in history)
+    assert any("content" in text for text in history)
+    assert "UNKNOWN" in correction or "final answer" in correction
 
 
 def test_adapter_does_not_treat_arbitrary_prose_as_an_action():
@@ -166,6 +190,7 @@ def test_runtime_option_executes_an_action_through_the_capability_gateway(tmp_pa
     adapter, _ = _adapter([
         f'ACTION: write_file {{"path": "{target}", "content": "year,rows"}}',
         "DONE",
+        "year,rows",
     ])
     runtime = IdentityRuntime(adapter=adapter, action_protocol=True)
     # Prometheus' pre-check can recursively re-plan the same request; disable it
@@ -225,3 +250,46 @@ def test_parse_recovers_strict_relaxed_object_and_bare_single_string():
     assert nested.action is None
     missing = parse_action("ACTION: write_file out.csv", [READ, WRITE])
     assert missing.action is None and "arguments" in missing.error
+
+
+def test_repeated_completion_marker_returns_evidence_not_the_marker():
+    executed = []
+
+    def execute(name, args):
+        executed.append(name)
+        return json.dumps({"path": "/work/draft.csv", "ok": True})
+
+    adapter, completions = _adapter([
+        'ACTION: read_file {"path": "draft.csv"}',
+        "DONE",
+        "DONE",
+    ])
+    output = adapter.generate(
+        "system", "Read the report.", SimpleNamespace(id="lab"),
+        tools=[READ, WRITE], execute_tool=execute, max_tokens=32, retries=1,
+    )
+    assert output.startswith("Model synthesis was unavailable")
+    assert output.strip() != "DONE"
+    # Exactly one bounded correction is attempted.
+    assert len(completions.calls) == 3
+
+
+def test_marker_without_evidence_returns_a_truthful_terminal_response():
+    adapter, completions = _adapter(["DONE", "DONE"])
+    output = adapter.generate(
+        "system", "What is my sister's favorite book? Reply UNKNOWN only.",
+        SimpleNamespace(id="lab"), tools=[READ],
+        execute_tool=lambda name, args: "{}", max_tokens=32, retries=1,
+    )
+    assert "No tool was executed" in output
+    assert output.strip() != "DONE"
+    assert len(completions.calls) == 2
+
+
+def test_sentence_containing_done_is_an_answer_not_a_marker():
+    adapter, _ = _adapter(["The report is done and saved."])
+    output = adapter.generate(
+        "system", "Finish the report.", SimpleNamespace(id="lab"),
+        tools=[READ], execute_tool=lambda name, args: "{}", max_tokens=32, retries=1,
+    )
+    assert output == "The report is done and saved."

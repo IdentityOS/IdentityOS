@@ -16,7 +16,7 @@ import uuid
 from typing import Any, Optional
 
 from core.executive import workflow
-from core.executive.acceptance import verify_acceptance
+from core.executive.acceptance import completion_verification, verify_acceptance
 from core.executive.executor import (
     ExecutionContext,
     execute_step,
@@ -541,10 +541,16 @@ class ExecutiveRuntime:
                     "Task cannot be completed: acceptance criteria unmet: "
                     + ", ".join(f"{c['step']}:{c['path']}" for c in unmet)
                 )
+            verification = completion_verification(task, checks)
             if result is None:
-                result = {"outcome": "completed", "acceptance": checks}
+                result = {"outcome": "completed", "acceptance": checks,
+                          "verification": verification}
             else:
-                result = {**result, "acceptance": checks}
+                result = {**result, "acceptance": checks, "verification": verification}
+        else:
+            verification = completion_verification(task, [])
+            result = {**(result or {"outcome": "completed"}),
+                      "verification": verification}
         transition(task, TaskStatus.COMPLETED)
         task.completion_result = result or {"outcome": "completed"}
         self.store.save(task)
@@ -940,6 +946,7 @@ class ExecutiveRuntime:
                         "verified_progress": task.verified_progress,
                         "drift_status": task.drift_status.value,
                         "acceptance": acceptance_checks,
+                        "verification": completion_verification(task, acceptance_checks),
                     }
             task.last_updated = _now()
             self.store.save(task)

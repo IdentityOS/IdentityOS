@@ -108,17 +108,31 @@ def _render_schema(schema: dict[str, Any]) -> str:
 
 
 def render_action_protocol(tool_defs: Iterable[dict[str, Any]]) -> str:
-    """Render a compact protocol using only offered, authorized tools."""
+    """Render a compact protocol using only offered, authorized tools.
+
+    ``DONE`` is a control marker, not an answer. The wording makes that
+    explicit because a small model asked for a specific value (for example
+    ``UNKNOWN``) otherwise treats the protocol's completion word as the reply.
+    """
     catalog = action_catalog(tool_defs)
     lines = [
-        "Use exactly one action per turn. Reply with one line:",
+        "Use at most one action per turn, and only when you need a tool. Reply with one line:",
         'ACTION: <name> <json-object>',
-        "After each action you receive TOOL RESULT. When the task is complete, reply: DONE",
+        "You will receive TOOL RESULT. Use DONE only after an action has run and the task is complete.",
+        "DONE is not an answer. If the user asked for a value or format (a number, a name, UNKNOWN, one word),",
+        "reply with that value; never reply DONE instead of the requested answer.",
         "Do not paste file contents into chat. Do not invent actions or arguments.",
         "Actions:",
     ]
+    show_descriptions = len(catalog) <= 12
     for item in catalog:
-        lines.append(f'- {item["short"]} {_render_schema(item["schema"])}')
+        line = f'- {item["short"]} {_render_schema(item["schema"])}'
+        if show_descriptions and item["description"]:
+            summary = " ".join(item["description"].split())
+            if len(summary) > 60:
+                summary = summary[:57].rstrip() + "..."
+            line += f" — {summary}"
+        lines.append(line)
     return "\n".join(lines)
 
 

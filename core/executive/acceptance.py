@@ -7,7 +7,7 @@ and capability receipts. No external calls or model generation happen here.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 
 def value_at(value: Any, path: str) -> Any:
@@ -66,3 +66,27 @@ def verify_acceptance(task: Any) -> list[dict[str, Any]]:
 def acceptance_satisfied(task: Any) -> bool:
     checks = verify_acceptance(task)
     return bool(checks) and all(check["ok"] for check in checks)
+
+
+def completion_verification(task: Any,
+                            acceptance_checks: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
+    """Express completion as execution evidence plus independent conditions.
+
+    ``core.verification.verify_completion`` distinguishes "the call happened"
+    from "the requested effect is proven". Without an independent condition the
+    reported status is ``unverified`` and explicitly carries
+    ``executed_but_unverified``; it is never silently upgraded to success.
+    """
+    from core.verification import Check, verify_completion
+
+    checks = (acceptance_checks if acceptance_checks is not None
+              else verify_acceptance(task))
+    receipts = [item.to_dict() for item in (getattr(task, "evidence", None) or [])
+                if getattr(item, "success", False)]
+    conditions = [
+        Check(str(check.get("step") or "acceptance"),
+              bool(check.get("ok")),
+              str(check.get("path") or ""))
+        for check in checks
+    ]
+    return verify_completion(receipts, conditions).as_dict()

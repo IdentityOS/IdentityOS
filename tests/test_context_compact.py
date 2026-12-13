@@ -124,8 +124,11 @@ def test_compact_prefers_current_conversation_and_relevant_history():
               user_id="alice", session_id="new", query="Schedule the meeting.")
     full = ContextComposer(max_tokens=100000).compose(**kw)
     compact = ContextComposer(max_tokens=100000, compact_context=True).compose(**kw)
-    assert "Unrelated weather archive" in full.memory_block
+    # Both profiles now retrieve instead of materializing unrelated history, so
+    # an irrelevant prior conversation must not crowd either one.
+    assert "Unrelated weather archive" not in full.memory_block
     assert "Unrelated weather archive" not in compact.memory_block
+    assert target.content in full.memory_block
     assert target.content in compact.memory_block and current.content in compact.memory_block
     assert target.id in compact.source_ids["memory"]
     assert current.id in compact.source_ids["recent"]
