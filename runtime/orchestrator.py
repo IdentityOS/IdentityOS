@@ -1133,8 +1133,6 @@ class IdentityRuntime:
                 _tool_defs, _tool_map = [], {}
             if decision.level == "direct":
                 cap_prompts = []
-            self._emit(EventType.CONTEXT_COMPOSED, identity_id=identity.id,
-                       session_id=session_id, augmentation=decision.level)
 
 
         def _execute_tool_call(func_name: str, args: Any) -> str:
@@ -1260,7 +1258,8 @@ class IdentityRuntime:
         trace.end_stage("context_composition", stage_started)
 
         self._emit(EventType.CONTEXT_COMPOSED, identity_id=identity.id, session_id=session_id,
-                   token_estimate=context.token_estimate(), session_mode=session_mode.value)
+                   token_estimate=context.token_estimate(), session_mode=session_mode.value,
+                   augmentation=_augmentation["level"] if _augmentation else None)
 
         if _executive_state_block:
             context.custom_blocks["executive_state"] = _executive_state_block

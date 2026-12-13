@@ -784,7 +784,8 @@ class ContextComposer:
                         add_fragment(frag, "memory", f"  [{frag.memory_type.value.upper()}] {frag.content}")
                         included_ids.add(frag.id)
 
-        if (self.compact_context and sources and top_k > 0):
+        if (self.compact_context and sources and top_k > 0
+                and identity_id and user_id is not None):
             # Follow explicit one-hop links with scoped direct lookups. Do not
             # infer links from equal content or disclose an out-of-scope/missing
             # record's existence. This is related evidence, not proof that a
