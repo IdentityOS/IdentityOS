@@ -40,6 +40,7 @@ from core.identity_mutation import (
 from core.memory import MemoryFragment, MemoryStore, MemoryType
 from core.motivations import MotivationEngine
 from core.policies import PolicyEngine, PolicyScope
+from core.principal_auth import capability_granted
 from core.relationships import EdgeType, IdentityGraph, TrustLevel
 from core.capabilities import CapabilityRegistry as PluginRegistry
 from core.skills import SkillRegistry
@@ -1034,11 +1035,38 @@ class IdentityRuntime:
         session_fact_store = self._get_fact_store_for_session(identity.id, session_id)
         cap_prompts = self.capability_registry.all_prompts(identity.id)
 
+        # A binding may restrict which capabilities this principal can invoke.
+        # The registry still enforces the identity's own installed grants; this
+        # is an additional per-credential allowlist. It filters the offered
+        # catalog and is rechecked immediately before execution so a model
+        # cannot reach a denied capability by naming it directly.
+        principal_grants = (
+            request.metadata.get("principal_capability_grants")
+            if isinstance(request.metadata, dict) else None
+        )
+
         _tool_defs, _tool_map = self.capability_registry.tool_catalog(
             identity.id,
             query=sanitized_input,
             limit=self.max_tools_per_request,
         )
+        if principal_grants is not None:
+            kept_defs = []
+            kept_names = set()
+            for definition in _tool_defs:
+                name = str(definition.get("function", {}).get("name", ""))
+                skill_name = _tool_map.get(name)
+                if not skill_name:
+                    kept_defs.append(definition)
+                    continue
+                cap_id = skill_name.split(".", 1)[0]
+                skill = self.capability_registry.get_skill(identity.id, skill_name)
+                if capability_granted(principal_grants, cap_id,
+                                      getattr(skill, "permission", "") if skill else ""):
+                    kept_defs.append(definition)
+                    kept_names.add(name)
+            _tool_defs = kept_defs
+            _tool_map = {name: skill for name, skill in _tool_map.items() if name in kept_names}
         _evidence_results: List[Dict[str, Any]] = []
         if _reflex_dispatch is not None:
             _evidence_results.append({
@@ -1107,6 +1135,20 @@ class IdentityRuntime:
             try:
                 from core.capabilities.contracts import recover_unambiguous_tool_envelope
                 skill = self.capability_registry.get_skill(identity.id, skill_name)
+                if principal_grants is not None and not capability_granted(
+                    principal_grants, cap_id, getattr(skill, "permission", "") if skill else ""
+                ):
+                    _evidence_results.append({
+                        "capability": cap_id, "action": skill_name,
+                        "success": False, "confidence": 0.0,
+                        "duration_ms": (_time_mod.monotonic() - t0) * 1000,
+                        "error": {"message": "capability_not_granted"},
+                        "detail": "",
+                    })
+                    return json.dumps({
+                        "error": "capability_not_granted",
+                        "capability": cap_id,
+                    })
                 params = recover_unambiguous_tool_envelope(skill.input_schema, args, skill_name) if skill else args
                 params = resolve_sensitive_parameters(params, merged_secrets, skill_name)
                 result = self.capability_registry.call(

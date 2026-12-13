@@ -22,6 +22,7 @@ from core.evaluation import register_default_criteria
 from core.relationships import EdgeType
 from runtime.orchestrator import IdentityRuntime, InteractionRequest, InteractionResponse
 from runtime.persistence import JSONFileBackend
+from runtime.authz import principal_for, require_scope, require_session, session_allowed
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -85,7 +86,7 @@ if loaded:
 class ContextRequest(BaseModel):
     message: str
     identity_id: str
-    user_id: str
+    user_id: str = ""
     session_id: Optional[str] = None
 
 class ContextResponse(BaseModel):
@@ -98,7 +99,7 @@ class EvaluateRequest(BaseModel):
     message: str
     response: str
     identity_id: str
-    user_id: str
+    user_id: str = ""
     session_id: Optional[str] = None
 
 class EvaluateResponse(BaseModel):
@@ -122,7 +123,7 @@ class CreateIdentityRequest(BaseModel):
 class ProcessRequest(BaseModel):
     message: str
     identity_id: str
-    user_id: str
+    user_id: str = ""
     session_id: Optional[str] = None
 
 class ProcessResponse(BaseModel):
@@ -231,19 +232,32 @@ async def enforce_api_access(request: Request, call_next):
 
     # Authenticated principal -> user/identity binding. Disabled unless a
     # binding file exists so local development keeps its documented legacy
-    # behaviour. When enabled, the asserted user_id must match the credential.
+    # behaviour. When enabled, caller-asserted ids in the body or query are
+    # checked here and again by the endpoint that actually uses them.
     try:
-        from core.principal_auth import PrincipalBindingStore, peek_user_id
+        from core.principal_auth import peek_identity_id, peek_user_id
+        from runtime.authz import authenticate
 
-        bindings = PrincipalBindingStore()
-        if bindings.enabled:
+        principal = authenticate(request)
+        request.state.principal = principal
+        if principal.enforced:
+            if not principal.valid:
+                return JSONResponse(
+                    status_code=403,
+                    content={"error": "forbidden", "message": "The credential is not authorized for this request."},
+                )
             body_bytes = await request.body()
-            allowed, _reason = bindings.resolve(
-                supplied,
-                user_id=peek_user_id(body_bytes),
-                identity_id="",
+            asserted_users = (
+                peek_user_id(body_bytes),
+                request.query_params.get("user_id", ""),
             )
-            if not allowed:
+            asserted_identities = (
+                peek_identity_id(body_bytes),
+                request.query_params.get("identity_id", ""),
+            )
+            if not all(principal.allows_user(item) for item in asserted_users) or not all(
+                principal.allows_identity(item) for item in asserted_identities
+            ):
                 # Unknown, revoked, and mismatched subjects are intentionally
                 # indistinguishable to avoid leaking principal existence.
                 return JSONResponse(
@@ -299,7 +313,7 @@ def _load_identity_or_404(identity_id: str):
 
 
 @app.post("/process", response_model=ProcessResponse)
-async def process(req: ProcessRequest):
+async def process(req: ProcessRequest, request: Request):
     """
     Full pipeline: resolve identity → policy check → compose context →
     (adapter) → policy check → evaluate → store → respond.
@@ -307,9 +321,11 @@ async def process(req: ProcessRequest):
     Intended for SDK / agentic use where the caller wants the runtime
     to manage the entire lifecycle.
     """
+    user_id = require_scope(request, user_id=req.user_id, identity_id=req.identity_id)
+    require_session(request, runtime, req.session_id or "")
     session_id = req.session_id or runtime.start_session(
         req.identity_id,
-        user_id=req.user_id,
+        user_id=user_id,
     )
 
     # Auto-load identity from disk if not already in memory.
@@ -318,14 +334,20 @@ async def process(req: ProcessRequest):
     if not runtime.identity_store.get(req.identity_id):
         runtime.load(req.identity_id)
 
-    request = InteractionRequest(
+    metadata: Dict[str, Any] = {}
+    principal = principal_for(request)
+    if principal.enforced and principal.grants:
+        metadata["principal_capability_grants"] = list(principal.grants)
+
+    interaction = InteractionRequest(
         identity_id=req.identity_id,
-        user_id=req.user_id,
+        user_id=user_id,
         user_input=req.message,
         session_id=session_id,
+        metadata=metadata,
     )
 
-    result: InteractionResponse = runtime.process(request)
+    result: InteractionResponse = runtime.process(interaction)
 
     if not result.policy_passed and "not found" in result.output.lower():
         raise HTTPException(status_code=404, detail=result.output)
@@ -344,14 +366,15 @@ async def process(req: ProcessRequest):
 
 
 @app.post("/chat", response_model=ProcessResponse)
-async def chat(req: ProcessRequest):
+async def chat(req: ProcessRequest, request: Request):
     """Public chat alias for the full IdentityOS processing pipeline."""
-    return await process(req)
+    return await process(req, request)
 
 
 @app.post("/memory")
-async def create_memory(req: MemoryRequest):
+async def create_memory(req: MemoryRequest, request: Request):
     """Persist a memory with explicit identity and user provenance."""
+    user_id = require_scope(request, user_id=req.user_id, identity_id=req.identity_id)
     _load_identity_or_404(req.identity_id)
     from core.memory import MemoryFragment, MemoryType
 
@@ -365,7 +388,7 @@ async def create_memory(req: MemoryRequest):
         ) from exc
     fragment = MemoryFragment(
         identity_id=req.identity_id,
-        user_id=runtime._resolved_user_id(req.identity_id, req.user_id),
+        user_id=runtime._resolved_user_id(req.identity_id, user_id),
         content=req.content,
         memory_type=memory_type,
         tags=req.tags,
@@ -376,8 +399,9 @@ async def create_memory(req: MemoryRequest):
 
 
 @app.post("/goal")
-async def create_goal(req: GoalRequest):
+async def create_goal(req: GoalRequest, request: Request):
     """Create and durably persist a goal."""
+    require_scope(request, identity_id=req.identity_id)
     _load_identity_or_404(req.identity_id)
     from core.goals import Goal, GoalPriority, GoalScope
 
@@ -403,8 +427,9 @@ async def create_goal(req: GoalRequest):
 
 
 @app.post("/relationship")
-async def create_relationship(req: RelationshipRequest):
+async def create_relationship(req: RelationshipRequest, request: Request):
     """Create or update an identity relationship and persist the graph edge."""
+    require_scope(request, identity_id=req.identity_id)
     _load_identity_or_404(req.identity_id)
     from identity_graph.graph import EdgeType, TrustLevel
 
@@ -446,8 +471,9 @@ async def create_relationship(req: RelationshipRequest):
 
 
 @app.post("/timeline")
-async def create_timeline_event(req: TimelineRequest):
+async def create_timeline_event(req: TimelineRequest, request: Request):
     """Record and persist a chronological identity event."""
+    require_scope(request, identity_id=req.identity_id)
     _load_identity_or_404(req.identity_id)
     from core.timeline import LifeEvent, LifeEventType
 
@@ -472,8 +498,9 @@ async def create_timeline_event(req: TimelineRequest):
 
 
 @app.post("/constitution")
-async def inspect_constitution(req: IdentityRequest):
+async def inspect_constitution(req: IdentityRequest, request: Request):
     """Return the governing constitution and laws for an identity."""
+    require_scope(request, identity_id=req.identity_id)
     _load_identity_or_404(req.identity_id)
     from identityos.identity import IdentityObject
 
@@ -481,8 +508,9 @@ async def inspect_constitution(req: IdentityRequest):
 
 
 @app.post("/export")
-async def export_identity(req: IdentityRequest):
+async def export_identity(req: IdentityRequest, request: Request):
     """Export a complete portable identity snapshot as JSON."""
+    require_scope(request, identity_id=req.identity_id)
     _load_identity_or_404(req.identity_id)
     from identityos.identity import IdentityObject
 
@@ -490,17 +518,19 @@ async def export_identity(req: IdentityRequest):
 
 
 @app.post("/context", response_model=ContextResponse)
-async def get_context(req: ContextRequest):
+async def get_context(req: ContextRequest, request: Request):
     """
     Compose identity context (without invoking an LLM).
     Useful when the caller manages their own LLM call externally.
     """
+    user_id = require_scope(request, user_id=req.user_id, identity_id=req.identity_id)
+    require_session(request, runtime, req.session_id or "")
     identity = runtime.load(req.identity_id)
     if not identity:
         raise HTTPException(status_code=404, detail=f"Identity '{req.identity_id}' not found")
 
-    session_id = req.session_id or f"{req.user_id}_{req.identity_id}"
-    user_id = runtime._resolved_user_id(req.identity_id, req.user_id)
+    session_id = req.session_id or f"{user_id}_{req.identity_id}"
+    user_id = runtime._resolved_user_id(req.identity_id, user_id)
     ctx = runtime.context_composer.compose(
         identity=identity,
         memory_store=runtime.memory_store,
@@ -515,7 +545,7 @@ async def get_context(req: ContextRequest):
 
     memories_used = ctx.memory_block.count("\n  [") if ctx.memory_block else 0
 
-    logger.info(f"Context built for identity={req.identity_id} user={req.user_id} memories={memories_used}")
+    logger.info(f"Context built for identity={req.identity_id} user={user_id} memories={memories_used}")
 
     return ContextResponse(
         augmented_context=ctx.render(),
@@ -526,7 +556,7 @@ async def get_context(req: ContextRequest):
 
 
 @app.post("/evaluate", response_model=EvaluateResponse)
-async def evaluate(req: EvaluateRequest):
+async def evaluate(req: EvaluateRequest, request: Request):
     """
     Evaluate an exchange (user message + LLM response) and decide
     what's worth remembering. Called after every LLM response.
@@ -534,11 +564,13 @@ async def evaluate(req: EvaluateRequest):
     Uses the same classification and storage pipeline as process()
     via IdentityRuntime._extract_and_store_semantic_memory().
     """
+    user_id = require_scope(request, user_id=req.user_id, identity_id=req.identity_id)
+    require_session(request, runtime, req.session_id or "")
     identity = runtime.load(req.identity_id)
     if not identity:
         raise HTTPException(status_code=404, detail=f"Identity '{req.identity_id}' not found")
 
-    session_id = req.session_id or f"{req.user_id}_{req.identity_id}"
+    session_id = req.session_id or f"{user_id}_{req.identity_id}"
 
     report = runtime.evaluation_engine.evaluate(
         identity_id=req.identity_id,
@@ -552,7 +584,7 @@ async def evaluate(req: EvaluateRequest):
         output=req.response,
         identity_id=req.identity_id,
         session_id=session_id,
-        user_id=req.user_id,
+        user_id=user_id,
     )
 
     # External assistants do not pass through IdentityRuntime.process(), so
@@ -560,7 +592,7 @@ async def evaluate(req: EvaluateRequest):
     # relationship graph truthful without asking content scripts to mutate it.
     runtime.identity_graph.interact_or_connect(
         source_id=req.identity_id,
-        target_id=req.user_id,
+        target_id=user_id,
         edge_type=EdgeType.PEER,
         bidirectional=False,
     )
@@ -583,8 +615,9 @@ async def evaluate(req: EvaluateRequest):
 
 
 @app.post("/identity")
-async def create_identity(req: CreateIdentityRequest):
+async def create_identity(req: CreateIdentityRequest, request: Request):
     """Create a new identity."""
+    require_scope(request, identity_id=req.identity_id)
     from identityos import Identity
     identity = Identity.create(
         name=req.name,
@@ -599,8 +632,9 @@ async def create_identity(req: CreateIdentityRequest):
 
 
 @app.get("/identity/{identity_id}")
-async def get_identity(identity_id: str):
+async def get_identity(identity_id: str, request: Request):
     """Get a loaded identity spec by ID."""
+    require_scope(request, identity_id=identity_id)
     identity = runtime.load(identity_id)
     if not identity:
         raise HTTPException(status_code=404, detail=f"Identity '{identity_id}' not found")
@@ -608,17 +642,21 @@ async def get_identity(identity_id: str):
 
 
 @app.get("/identity")
-async def list_identities():
-    """List all available identity IDs (loaded + stored)."""
+async def list_identities(request: Request):
+    """List identity IDs visible to the authenticated principal."""
     loaded = {s.id for s in runtime.list_identities()}
     stored = set(storage.list_identities())
     all_ids = sorted(loaded | stored)
+    principal = principal_for(request)
+    if principal.enforced and principal.identities:
+        all_ids = [item for item in all_ids if item in principal.identities]
     return {"identities": all_ids}
 
 
 @app.get("/memories/{user_id}/{identity_id}", response_model=MemoriesResponse)
-async def get_memories(user_id: str, identity_id: str, limit: int = 50):
+async def get_memories(user_id: str, identity_id: str, request: Request, limit: int = 50):
     """Get stored memories for an identity."""
+    user_id = require_scope(request, user_id=user_id, identity_id=identity_id)
     memories = runtime.memory_store.by_user(
         identity_id=identity_id,
         user_id=user_id,
@@ -632,8 +670,9 @@ async def get_memories(user_id: str, identity_id: str, limit: int = 50):
 
 
 @app.delete("/memories/{user_id}/{identity_id}")
-async def clear_memories(user_id: str, identity_id: str):
+async def clear_memories(user_id: str, identity_id: str, request: Request):
     """Clear one user's memories without erasing other users or shared state."""
+    user_id = require_scope(request, user_id=user_id, identity_id=identity_id)
     deleted = runtime.memory_store.clear_user(identity_id, user_id)
     if runtime._storage is not None:
         runtime._storage.delete_user_memories(identity_id, user_id)
@@ -641,8 +680,12 @@ async def clear_memories(user_id: str, identity_id: str):
 
 
 @app.get("/session/{session_id}")
-async def get_session(session_id: str):
+async def get_session(session_id: str, request: Request):
     """Inspect session state (mode, active identity)."""
+    if not session_allowed(request, runtime, session_id, unknown_ok=False):
+        # Do not distinguish unknown from foreign sessions for an
+        # authenticated caller.
+        raise HTTPException(status_code=404, detail="Session not found")
     identity_id = runtime._sessions.get(session_id)
     user_id = runtime._session_users.get(session_id)
     mode = runtime.get_session_mode(session_id)

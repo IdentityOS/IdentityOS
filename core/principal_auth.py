@@ -204,9 +204,24 @@ class PrincipalBindingStore:
             return []
         return list(binding.capability_grants)
 
+    def lookup(self, credential: str) -> Optional[Binding]:
+        """Return the live binding for a credential, or ``None``.
 
-def peek_user_id(body: bytes) -> str:
-    """Extract a caller-asserted user id without trusting any other field."""
+        ``None`` intentionally covers unknown, revoked, absent-file and
+        malformed-file cases so callers cannot use it to probe principals.
+        """
+        if not self.enabled:
+            return None
+        try:
+            binding = self._load().get(_digest(credential))
+        except RuntimeError:
+            return None
+        if binding is None or binding.revoked:
+            return None
+        return binding
+
+
+def _peek_string(body: bytes, field: str) -> str:
     if not body:
         return ""
     try:
@@ -214,6 +229,49 @@ def peek_user_id(body: bytes) -> str:
     except (ValueError, TypeError):
         return ""
     if isinstance(value, dict):
-        user = value.get("user_id")
-        return user.strip() if isinstance(user, str) else ""
+        item = value.get(field)
+        return item.strip() if isinstance(item, str) else ""
     return ""
+
+
+def peek_user_id(body: bytes) -> str:
+    """Extract a caller-asserted user id without trusting any other field."""
+    return _peek_string(body, "user_id")
+
+
+def peek_identity_id(body: bytes) -> str:
+    """Extract a caller-asserted identity id without trusting any other field."""
+    return _peek_string(body, "identity_id")
+
+
+def capability_granted(
+    grants: list[str] | tuple[str, ...] | None,
+    capability_id: str,
+    permission: str = "",
+) -> bool:
+    """Allowlist check for a principal's capability grants.
+
+    An empty grant list means the binding adds no principal-level capability
+    restriction; the capability registry still performs its own authorization.
+    A non-empty list is authoritative for the principal. Entries may be:
+
+    * ``*`` — every capability
+    * a capability id such as ``browser`` — every permission of that provider
+    * ``browser:*`` / ``browser:read`` — a permission scope
+    * ``filesystem:*`` — a permission prefix
+    """
+    if not grants:
+        return True
+    for raw in grants:
+        grant = str(raw).strip()
+        if not grant:
+            continue
+        if grant == "*":
+            return True
+        if grant == capability_id or grant == permission:
+            return True
+        if grant.endswith(":*") and (
+            permission.startswith(grant[:-1]) or capability_id.startswith(grant[:-1])
+        ):
+            return True
+    return False
