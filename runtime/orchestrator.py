@@ -1282,11 +1282,39 @@ class IdentityRuntime:
             generate_kwargs = compatible_kwargs(self.adapter, generate_kwargs)
             try:
                 rendered_context = context.render()
+                # The adapter replaces native tool schemas with the compact
+                # text action protocol when that mode is enabled. Measure the
+                # request the adapter will actually send, not both forms.
+                action_protocol_text = ""
+                measure_system = rendered_context
+                measure_kwargs = generate_kwargs
+                if getattr(self, "action_protocol", False) and generate_kwargs.get("tools"):
+                    from core.action_protocol import render_action_protocol
+                    action_protocol_text = render_action_protocol(generate_kwargs["tools"])
+                    measure_system = f"{rendered_context}\n\n{action_protocol_text}"
+                    measure_kwargs = {
+                        key: value for key, value in generate_kwargs.items()
+                        if key not in ("tools", "tool_choice")
+                    }
                 _context_measurement.update(measure_request(
-                    rendered_context, model_input, generate_kwargs,
+                    measure_system, model_input, measure_kwargs,
                     budget_bytes=self.max_initial_context_bytes
                     if self.context_composer.compact_context else 0,
                 ))
+                from core.token_budget import measure_context
+                token_measurement = measure_context(
+                    context,
+                    model_input,
+                    model=str(getattr(self.adapter, "model", "") or ""),
+                    tools=generate_kwargs.get("tools"),
+                    action_protocol_text=action_protocol_text,
+                    reserve_generation_tokens=int(getattr(self.adapter, "max_tokens", 0) or 0),
+                    reserve_tool_result_tokens=(self.max_tool_result_chars + 3) // 4,
+                    max_rounds=int(getattr(self.adapter, "max_tool_rounds", 1) or 1),
+                )
+                _context_measurement["tokens"] = token_measurement
+                _context_measurement["token_estimate"] = token_measurement["total_input_tokens"]
+                _context_measurement["token_accounting"] = token_measurement["accounting"]
                 if _context_measurement["over_budget"]:
                     raise ContextBudgetExceeded(
                         "Initial request exceeds configured byte budget; "

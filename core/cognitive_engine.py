@@ -355,7 +355,10 @@ class ContextComposer:
 
         if self.include_skills:
             if capability_prompts:
-                ctx.skills_block = "\n".join(capability_prompts)
+                # The installed-capability inventory below already names every
+                # provider. Repeating the full prompt in compact mode is pure
+                # overhead; tool schemas are supplied separately when offered.
+                ctx.skills_block = "" if self.compact_context else "\n".join(capability_prompts)
             elif skill_registry:
                 ctx.skills_block = skill_registry.to_prompt_manifest()
 
@@ -399,9 +402,9 @@ class ContextComposer:
             if memory_store:
                 recent = [
                     str(m.content)[:200] for m in
-                    memory_store.recent(
-                        identity_id=identity.id,
-                        user_id=user_id,
+                    memory_store.recent_scoped(
+                        identity.id,
+                        user_id,
                         n=5,
                     )
                 ]
