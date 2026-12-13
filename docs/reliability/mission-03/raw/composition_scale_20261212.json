@@ -1,0 +1,228 @@
+{
+  "probe": "composition_scale",
+  "sizes": [
+    {
+      "records": 1000,
+      "build_seconds": 0.049,
+      "index_seconds": 0.0171,
+      "index_terms": 1021,
+      "index_postings": 8214,
+      "scope_count": 2,
+      "profiles": {
+        "standard": {
+          "queries": {
+            "common_terms": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "ambiguous_bank": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "synonym": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "correction": {
+              "expected_present": true,
+              "foreign_leaked": false,
+              "older_present": true,
+              "newer_present": true
+            },
+            "adversarial_scope": {
+              "expected_present": true,
+              "foreign_leaked": false,
+              "own_secret_present": true
+            }
+          },
+          "compose_p50_ms": 0.362,
+          "compose_p95_ms": 0.67,
+          "memory_p50_ms": 0.309,
+          "memory_p95_ms": 0.467
+        },
+        "compact": {
+          "queries": {
+            "common_terms": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "ambiguous_bank": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "synonym": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "correction": {
+              "expected_present": true,
+              "foreign_leaked": false,
+              "older_present": true,
+              "newer_present": true
+            },
+            "adversarial_scope": {
+              "expected_present": true,
+              "foreign_leaked": false,
+              "own_secret_present": true
+            }
+          },
+          "compose_p50_ms": 0.355,
+          "compose_p95_ms": 0.634,
+          "memory_p50_ms": 0.304,
+          "memory_p95_ms": 0.513
+        }
+      },
+      "rss_mb": 24.0,
+      "accounting": "in-process synthetic records and markers; no model call"
+    },
+    {
+      "records": 10000,
+      "build_seconds": 0.597,
+      "index_seconds": 0.2473,
+      "index_terms": 10021,
+      "index_postings": 82255,
+      "scope_count": 2,
+      "profiles": {
+        "standard": {
+          "queries": {
+            "common_terms": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "ambiguous_bank": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "synonym": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "correction": {
+              "expected_present": true,
+              "foreign_leaked": false,
+              "older_present": true,
+              "newer_present": true
+            },
+            "adversarial_scope": {
+              "expected_present": true,
+              "foreign_leaked": false,
+              "own_secret_present": true
+            }
+          },
+          "compose_p50_ms": 0.468,
+          "compose_p95_ms": 0.853,
+          "memory_p50_ms": 0.323,
+          "memory_p95_ms": 0.833
+        },
+        "compact": {
+          "queries": {
+            "common_terms": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "ambiguous_bank": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "synonym": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "correction": {
+              "expected_present": true,
+              "foreign_leaked": false,
+              "older_present": true,
+              "newer_present": true
+            },
+            "adversarial_scope": {
+              "expected_present": true,
+              "foreign_leaked": false,
+              "own_secret_present": true
+            }
+          },
+          "compose_p50_ms": 0.382,
+          "compose_p95_ms": 0.684,
+          "memory_p50_ms": 0.34,
+          "memory_p95_ms": 0.568
+        }
+      },
+      "rss_mb": 42.4,
+      "accounting": "in-process synthetic records and markers; no model call"
+    },
+    {
+      "records": 100000,
+      "build_seconds": 7.967,
+      "index_seconds": 3.1661,
+      "index_terms": 100021,
+      "index_postings": 822600,
+      "scope_count": 2,
+      "profiles": {
+        "standard": {
+          "queries": {
+            "common_terms": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "ambiguous_bank": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "synonym": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "correction": {
+              "expected_present": true,
+              "foreign_leaked": false,
+              "older_present": true,
+              "newer_present": true
+            },
+            "adversarial_scope": {
+              "expected_present": true,
+              "foreign_leaked": false,
+              "own_secret_present": true
+            }
+          },
+          "compose_p50_ms": 0.504,
+          "compose_p95_ms": 0.707,
+          "memory_p50_ms": 0.379,
+          "memory_p95_ms": 0.827
+        },
+        "compact": {
+          "queries": {
+            "common_terms": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "ambiguous_bank": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "synonym": {
+              "expected_present": true,
+              "foreign_leaked": false
+            },
+            "correction": {
+              "expected_present": true,
+              "foreign_leaked": false,
+              "older_present": true,
+              "newer_present": true
+            },
+            "adversarial_scope": {
+              "expected_present": true,
+              "foreign_leaked": false,
+              "own_secret_present": true
+            }
+          },
+          "compose_p50_ms": 0.358,
+          "compose_p95_ms": 0.515,
+          "memory_p50_ms": 0.32,
+          "memory_p95_ms": 0.479
+        }
+      },
+      "rss_mb": 257.7,
+      "accounting": "in-process synthetic records and markers; no model call"
+    }
+  ],
+  "skipped": []
+}

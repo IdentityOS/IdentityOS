@@ -759,6 +759,8 @@ class ContextComposer:
 
                 explicit = re.search(r"\b(before|previous|earlier|last time|remember|past)\b", query, re.I)
                 terms = memory_query_terms(query)
+                from .memory import expand_query_terms
+                scoring_terms = expand_query_terms(terms)
                 candidates = store.search_keywords(
                     query, identity_id=identity_id, limit=max(12, top_k * 4),
                     user_id=user_id,
@@ -767,7 +769,7 @@ class ContextComposer:
                     f for f in candidates
                     if f.session_id != session_id and f.id not in included_ids
                 ]
-                matches = ((memory_query_match(f, terms), f) for f in past_frags)
+                matches = ((memory_query_match(f, scoring_terms), f) for f in past_frags)
                 # A new-session task can refer to old work without saying "remember".
                 # Do not surface unrelated historical records on ordinary requests.
                 eligible = ((match, self._score_memory(f, query), f)

@@ -122,6 +122,17 @@ def test_session_and_link_survive_persistent_restart():
         assert reopened.peek_scoped(linked.id, "i", "intruder") is None
 
 
+def test_session_history_retrieval_expands_synonyms():
+    store = MemoryStore()
+    _add(store, "current session turn", session="s1", tags=["interaction"])
+    target = _add(store, "finish the report for the quarterly review", session="s2")
+
+    composer = ContextComposer(compact_context=True)
+    rendered = composer._render_memory(store, "i", "finalize the summary", 5, "s1", "u")
+    assert target.id
+    assert "finish the report" in rendered
+
+
 def test_update_remove_and_reimport_keep_the_scoped_index_consistent():
     store = MemoryStore()
     fragment = _add(store, "alpha report")
