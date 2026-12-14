@@ -1,0 +1,98 @@
+name: Mission 03 isolated model check
+on:
+  push:
+    branches: [scratch/mission03-hosted-20261214]
+    paths: ['.github/workflows/mission03-hosted-check.yml']
+permissions:
+  contents: read
+jobs:
+  synthetic-csv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CANDIDATE: 0993e1840fccf9509559c6d9b0d87128042b88c6
+      OLLAMA_HOST: 127.0.0.1:11434
+      OLLAMA_VERSION: 0.13.5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 0993e1840fccf9509559c6d9b0d87128042b88c6
+          persist-credentials: false
+      - name: Verify runner isolation before setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/idos-evidence"
+          exec > >(tee "$RUNNER_TEMP/idos-evidence/sandbox.txt") 2>&1
+          trap 'echo "BLOCKED: runner sandbox preflight failed" | tee -a "$GITHUB_STEP_SUMMARY"' ERR
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bubblewrap python3-venv zstd
+          bwrap --unshare-all --die-with-parent --clearenv --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --dev /dev --proc /proc -- /usr/bin/true
+          echo 'Bubblewrap namespace preflight passed.'
+      - name: Start pinned local provider
+        shell: bash
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          trap 'echo "BLOCKED: dependency installation, provider startup, or model verification failed" | tee -a "$GITHUB_STEP_SUMMARY"' ERR
+          /usr/bin/python3 -m venv "$RUNNER_TEMP/idos-venv"
+          "$RUNNER_TEMP/idos-venv/bin/python" -m pip install --disable-pip-version-check .
+          od="$RUNNER_TEMP/ollama-runtime"
+          mkdir -p "$od" "$RUNNER_TEMP/ollama-models"
+          curl -fsSL --retry 2 --max-time 300 "https://github.com/ollama/ollama/releases/download/v$OLLAMA_VERSION/ollama-linux-amd64.tar.zst" -o "$RUNNER_TEMP/ollama.tar.zst"
+          tar --zstd -xf "$RUNNER_TEMP/ollama.tar.zst" -C "$od"
+          export OLLAMA_MODELS="$RUNNER_TEMP/ollama-models"
+          "$od/bin/ollama" serve > "$RUNNER_TEMP/idos-evidence/ollama.log" 2>&1 &
+          for i in {1..30}; do
+            if curl -fsS "http://$OLLAMA_HOST/api/version" > "$RUNNER_TEMP/idos-evidence/ollama-version.json"; then break; fi
+            sleep 1
+          done
+          timeout 420 "$od/bin/ollama" pull llama3.2:1b
+          curl -fsS "http://$OLLAMA_HOST/api/tags" > "$RUNNER_TEMP/idos-evidence/ollama-tags.json"
+          "$RUNNER_TEMP/idos-venv/bin/python" -c 'import json,sys; rows=json.load(open(sys.argv[1]))["models"]; assert any(r["name"]=="llama3.2:1b" and r["digest"]=="baf6a787fdffd633537aa2eb51cfd54cb93ff08e28040095462bb63daf552878" for r in rows)' "$RUNNER_TEMP/idos-evidence/ollama-tags.json"
+      - name: One seed first, then the existing six if generation works
+        shell: bash
+        timeout-minutes: 23
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/idos-evidence"
+          py="$RUNNER_TEMP/idos-venv/bin/python"
+          run_case() {
+            timeout --kill-after=5s "$1" "$py" docs/reliability/native_reports.py --repo "$PWD" --out "$e/$2" --model llama3.2:1b --context-profile legacy --action-protocol "${@:3}"
+          }
+          set +e
+          run_case 300s preflight --seeds 1129 2>&1 | tee "$e/preflight.log"
+          first_rc=${PIPESTATUS[0]}
+          set -e
+          if [[ "$first_rc" != 0 || ! -s "$e/preflight/scores.jsonl" ]] || ! "$py" -c 'import json,sys; assert json.loads(open(sys.argv[1]).readline())["generations"] > 0' "$e/preflight/scores.jsonl"; then
+            echo 'BLOCKED: preflight did not verify model generation through the isolated worker. Six-seed cohort not started.' | tee -a "$GITHUB_STEP_SUMMARY" "$e/result.txt"
+            exit 1
+          fi
+          set +e
+          run_case 900s cohort 2>&1 | tee "$e/cohort.log"
+          cohort_rc=${PIPESTATUS[0]}
+          set -e
+          EVIDENCE="$e" COHORT_RC="$cohort_rc" "$py" - <<'PY'
+          import collections, json, os, pathlib
+          root = pathlib.Path(os.environ["EVIDENCE"])
+          def read(name):
+              p = root / name / "scores.jsonl"
+              return [json.loads(l) for l in p.read_text().splitlines()] if p.is_file() else []
+          first, cohort = read("preflight"), read("cohort")
+          counts = collections.Counter(row["outcome"] for row in cohort)
+          result = f'Preflight: {first[0]["outcome"]}. Six-seed cohort: {counts["PASS"]} PASS, {counts["FAIL"]} FAIL, {counts["BLOCKED"]} BLOCKED, {6-len(cohort)} unscored. Harness exit: {os.environ["COHORT_RC"]}.'
+          print(result)
+          (root / "result.txt").write_text(result + "\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(result + "\n")
+          assert len(cohort) == 6 and os.environ["COHORT_RC"] == "0", "Cohort not fully scored"
+          PY
+      - name: Preserve synthetic evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mission03-synthetic-evidence
+          path: ${{ runner.temp }}/idos-evidence
+          if-no-files-found: warn
+          retention-days: 14
