@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   synthetic-csv:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 40
     env:
       CANDIDATE: 0993e1840fccf9509559c6d9b0d87128042b88c6
@@ -27,17 +27,28 @@ jobs:
           trap 'echo "BLOCKED: runner sandbox preflight failed" | tee -a "$GITHUB_STEP_SUMMARY"' ERR
           test "$(git rev-parse HEAD)" = "$CANDIDATE"
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends bubblewrap python3-venv zstd
+          sudo apt-get install -y --no-install-recommends bubblewrap zstd
           bwrap --unshare-all --die-with-parent --clearenv --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --dev /dev --proc /proc -- /usr/bin/true
           echo 'Bubblewrap namespace preflight passed.'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare and verify Python inside the unchanged sandbox
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'echo "BLOCKED: Python could not run in the isolated worker" | tee -a "$GITHUB_STEP_SUMMARY"' ERR
+          sudo mkdir -p /usr/local/idos-python
+          sudo cp -a "$pythonLocation/." /usr/local/idos-python/
+          /usr/local/idos-python/bin/python3.12 -m venv "$RUNNER_TEMP/idos-venv"
+          "$RUNNER_TEMP/idos-venv/bin/python" -m pip install --disable-pip-version-check .
+          bwrap --unshare-all --die-with-parent --clearenv --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --dev /dev --proc /proc --ro-bind "$RUNNER_TEMP/idos-venv" /venv -- /venv/bin/python -c 'import httpx, openai; print("Isolated Python imports passed")'
       - name: Start pinned local provider
         shell: bash
         timeout-minutes: 12
         run: |
           set -euo pipefail
           trap 'echo "BLOCKED: dependency installation, provider startup, or model verification failed" | tee -a "$GITHUB_STEP_SUMMARY"' ERR
-          /usr/bin/python3 -m venv "$RUNNER_TEMP/idos-venv"
-          "$RUNNER_TEMP/idos-venv/bin/python" -m pip install --disable-pip-version-check .
           od="$RUNNER_TEMP/ollama-runtime"
           mkdir -p "$od" "$RUNNER_TEMP/ollama-models"
           curl -fsSL --retry 2 --max-time 300 "https://github.com/ollama/ollama/releases/download/v$OLLAMA_VERSION/ollama-linux-amd64.tar.zst" -o "$RUNNER_TEMP/ollama.tar.zst"
