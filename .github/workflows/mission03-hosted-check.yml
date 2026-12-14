@@ -40,6 +40,7 @@ jobs:
           trap 'echo "BLOCKED: Python could not run in the isolated worker" | tee -a "$GITHUB_STEP_SUMMARY"' ERR
           sudo mkdir -p /usr/local/idos-python
           sudo cp -a "$pythonLocation/." /usr/local/idos-python/
+          sudo ln -s /usr/local/idos-python/lib/libpython3.12.so.1.0 /usr/lib/x86_64-linux-gnu/libpython3.12.so.1.0
           /usr/local/idos-python/bin/python3.12 -m venv "$RUNNER_TEMP/idos-venv"
           "$RUNNER_TEMP/idos-venv/bin/python" -m pip install --disable-pip-version-check .
           bwrap --unshare-all --die-with-parent --clearenv --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --dev /dev --proc /proc --ro-bind "$RUNNER_TEMP/idos-venv" /venv -- /venv/bin/python -c 'import httpx, openai; print("Isolated Python imports passed")'
