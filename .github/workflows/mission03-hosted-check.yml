@@ -52,8 +52,9 @@ jobs:
           trap 'echo "BLOCKED: dependency installation, provider startup, or model verification failed" | tee -a "$GITHUB_STEP_SUMMARY"' ERR
           od="$RUNNER_TEMP/ollama-runtime"
           mkdir -p "$od" "$RUNNER_TEMP/ollama-models"
-          curl -fsSL --retry 2 --max-time 300 "https://github.com/ollama/ollama/releases/download/v$OLLAMA_VERSION/ollama-linux-amd64.tar.zst" -o "$RUNNER_TEMP/ollama.tar.zst"
-          tar --zstd -xf "$RUNNER_TEMP/ollama.tar.zst" -C "$od"
+          curl -fsSL --retry 2 --max-time 300 "https://github.com/ollama/ollama/releases/download/v$OLLAMA_VERSION/ollama-linux-amd64.tgz" -o "$RUNNER_TEMP/ollama.tgz"
+          printf '%s  %s\n' '41fb93ff8be35e4d2d22bafd1c42b487efb15b766076d976766bd1ee4db3f8e2' "$RUNNER_TEMP/ollama.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/ollama.tgz" -C "$od"
           export OLLAMA_MODELS="$RUNNER_TEMP/ollama-models"
           "$od/bin/ollama" serve > "$RUNNER_TEMP/idos-evidence/ollama.log" 2>&1 &
           for i in {1..30}; do
