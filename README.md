@@ -5,6 +5,8 @@
 <h1 align="center">IdentityOS</h1>
 <p align="center"><em>Every AI deserves its own soul.</em></p>
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/IdentityOS/IdentityOS/badge)](https://scorecard.dev/viewer/?uri=github.com/IdentityOS/IdentityOS)
+
 ---
 
 > **Release reality:** the developer-first installer in this branch is verified
