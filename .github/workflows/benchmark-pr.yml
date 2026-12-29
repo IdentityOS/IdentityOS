@@ -33,12 +33,12 @@ jobs:
       group: identityos-tests-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 2
           ref: ${{ inputs.target_ref || github.sha }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
 
@@ -54,7 +54,7 @@ jobs:
 
       - name: Upload deterministic test results
         if: always() && !cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: deterministic-test-results
           if-no-files-found: warn
@@ -83,12 +83,12 @@ jobs:
       cancel-in-progress: false
       queue: max
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 2
           ref: ${{ inputs.target_ref || github.sha }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
 
@@ -99,7 +99,7 @@ jobs:
 
       - name: Restore identity state from cache
         if: env.CAN_RUN_PROVIDER_BENCHMARK == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: identity-cache
         with:
           path: |
@@ -157,7 +157,7 @@ jobs:
 
       - name: Upload benchmark artifacts
         if: always() && !cancelled() && env.CAN_RUN_PROVIDER_BENCHMARK == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: benchmark-results
           include-hidden-files: true

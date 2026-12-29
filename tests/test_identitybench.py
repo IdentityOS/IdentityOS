@@ -790,7 +790,8 @@ class TestBenchmarkProvenance:
         scheduled = (root / ".github/workflows/benchmark-scheduled.yml").read_text()
 
         assert "0 2 * * *" not in scheduled
-        assert scheduled.count("uses: actions/attest@v4") == 2
+        assert scheduled.count("uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6") == 2
+        assert "uses: actions/attest@v" not in scheduled
         assert "weekly-benchmark-evidence.tar.gz" in scheduled
         assert "monthly-endurance-evidence.tar.gz" in scheduled
         assert "identitybench integrity gate" not in scheduled
