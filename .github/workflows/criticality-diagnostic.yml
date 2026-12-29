@@ -1,0 +1,42 @@
+name: OpenSSF Criticality Score diagnostic
+
+on:
+  push:
+    branches:
+      - diagnostics/openssf-criticality-20261229
+    paths:
+      - .github/workflows/criticality-diagnostic.yml
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Run official OpenSSF Criticality Score v2.0.4
+        env:
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          cd "$work"
+          base=https://github.com/ossf/criticality_score/releases/download/v2.0.4
+          archive=criticality_score_2.0.4_linux_amd64.tar.gz
+          curl --fail --silent --show-error --location "$base/$archive" -o "$archive"
+          curl --fail --silent --show-error --location "$base/criticality_score_2.0.4_checksums.txt" -o checksums.txt
+          grep -F "$archive" checksums.txt | sha256sum --check
+          tar -xzf "$archive"
+          ./criticality_score -version
+          ./criticality_score -depsdev-disable -format text https://github.com/IdentityOS/IdentityOS | tee criticality-result.txt
+          grep -q '^default_score:' criticality-result.txt
+          {
+            echo '## OpenSSF Criticality Score (default configuration)'
+            echo 'Google Cloud/deps.dev signal collection disabled; repository signals collected using read-only Actions token.'
+            echo '~~~text'
+            cat criticality-result.txt
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
