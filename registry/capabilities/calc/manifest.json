@@ -3,8 +3,8 @@
   "name": "Calculator",
   "version": "1.0.0",
   "author": "IdentityOS",
-  "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
   "description": "Evaluate mathematical expressions and convert between units (km/miles, C/F, kg/lbs, m/ft, L/gal).",
   "provider": "core.capabilities.calc.CalcCapability",
   "config_schema": {

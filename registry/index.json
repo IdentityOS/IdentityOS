@@ -1,5 +1,5 @@
 {
-  "registry": "https://raw.githubusercontent.com/lacebx/IdentityOS/main/registry",
+  "registry": "https://raw.githubusercontent.com/IdentityOS/IdentityOS/main/registry",
   "description": "IdentityOS Public Registry \u2014 discover and install AI identity manifests",
   "isp": {
     "description": "Identity Skill Pack Registry \u2014 install curated capability bundles",

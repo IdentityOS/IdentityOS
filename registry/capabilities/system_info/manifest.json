@@ -3,14 +3,34 @@
   "name": "System Information",
   "version": "1.0.0",
   "author": "IdentityOS",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Get OS information, disk usage, CPU details, and system metadata",
-  "permissions": {"local": "Read system information"},
+  "permissions": {
+    "local": "Read system information"
+  },
   "provider": "local",
-  "tags": ["system", "os", "disk", "cpu", "platform"],
+  "tags": [
+    "system",
+    "os",
+    "disk",
+    "cpu",
+    "platform"
+  ],
   "skills": [
-    {"name": "system_info.os", "description": "Get operating system name, version, and architecture", "permission": "local"},
-    {"name": "system_info.disk", "description": "Get disk usage information (total, used, free)", "permission": "local"},
-    {"name": "system_info.cpu", "description": "Get CPU information (count, architecture)", "permission": "local"}
+    {
+      "name": "system_info.os",
+      "description": "Get operating system name, version, and architecture",
+      "permission": "local"
+    },
+    {
+      "name": "system_info.disk",
+      "description": "Get disk usage information (total, used, free)",
+      "permission": "local"
+    },
+    {
+      "name": "system_info.cpu",
+      "description": "Get CPU information (count, architecture)",
+      "permission": "local"
+    }
   ]
 }

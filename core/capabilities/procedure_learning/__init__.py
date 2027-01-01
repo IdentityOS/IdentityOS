@@ -17,7 +17,7 @@ class ProcedureLearningCapability(Capability):
     version = "1.0.0"
     author = "IdentityOS"
     license = "MIT"
-    homepage = "https://github.com/lacebx/IdentityOS"
+    homepage = "https://github.com/IdentityOS/IdentityOS"
     description = "Generalize verified multi-step tasks and promote them against protected held-out examples"
     permissions = ["public", "procedure:learn"]
 

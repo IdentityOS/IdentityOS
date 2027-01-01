@@ -16,7 +16,7 @@ class FileSystemCapability(Capability):
     version = "1.0.0"
     author = "IdentityOS"
     license = "MIT"
-    homepage = "https://github.com/lacebx/IdentityOS"
+    homepage = "https://github.com/IdentityOS/IdentityOS"
     description = "List directories, read files, and inspect file metadata"
     permissions = ["public"]
 

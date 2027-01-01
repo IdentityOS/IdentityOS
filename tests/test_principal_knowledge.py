@@ -52,7 +52,8 @@ def _repos_payload():
 
 
 def test_derive_github_user():
-    assert derive_github_user("https://github.com/lacebx/IdentityOS") == "lacebx"
+    assert derive_github_user("https://github.com/IdentityOS/IdentityOS") == "IdentityOS"
+    assert derive_github_user("https://github.com/lacebx") == "lacebx"
     assert derive_github_user("not a url") == ""
 
 

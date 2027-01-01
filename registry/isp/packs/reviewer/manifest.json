@@ -25,7 +25,7 @@
   ],
   "tags": ["review", "code-review", "analysis", "pr", "documentation"],
   "example_uses": [
-    "Review the latest PR in lacebx/IdentityOS",
+    "Review the latest PR in IdentityOS/IdentityOS",
     "Analyze this code for potential issues: ...",
     "Find beginner-friendly issues in this repo",
     "Check the documentation at https://example.com/docs"

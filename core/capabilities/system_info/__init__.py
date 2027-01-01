@@ -18,7 +18,7 @@ class SystemInfoCapability(Capability):
     version = "1.0.0"
     author = "IdentityOS"
     license = "MIT"
-    homepage = "https://github.com/lacebx/IdentityOS"
+    homepage = "https://github.com/IdentityOS/IdentityOS"
     description = "Get OS information, disk usage, and system details"
     permissions = ["local"]
 

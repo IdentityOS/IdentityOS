@@ -45,7 +45,7 @@ class GitHubContactSource(CandidateSource):
         fetch_url: Callable[[str], Optional[str]],
         *,
         search_repositories: bool = True,
-        excluded_owners: tuple[str, ...] = ("lacebx",),
+        excluded_owners: tuple[str, ...] = ("lacebx", "IdentityOS"),
         need_categories: Optional[tuple[str, ...]] = None,
         max_repositories: int = 3,
         max_contributors: int = 3,

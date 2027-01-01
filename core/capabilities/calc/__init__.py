@@ -65,7 +65,7 @@ class CalcCapability(Capability):
     version = "1.0.0"
     author = "IdentityOS"
     license = "MIT"
-    homepage = "https://github.com/lacebx/IdentityOS"
+    homepage = "https://github.com/IdentityOS/IdentityOS"
     description = "Evaluate mathematical expressions and convert between units"
     permissions = ["public"]
 

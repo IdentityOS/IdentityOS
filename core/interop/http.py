@@ -17,7 +17,7 @@ from typing import Any, Callable, Mapping, Optional
 
 DEFAULT_USER_AGENT = os.environ.get(
     "IDENTITYOS_USER_AGENT",
-    "identityos/0.5.0 (+https://github.com/lacebx/IdentityOS)",
+    "identityos/0.5.0 (+https://github.com/IdentityOS/IdentityOS)",
 )
 
 DEFAULT_TIMEOUT = 30.0

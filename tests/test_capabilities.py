@@ -104,7 +104,7 @@ class TestCapabilitySystem:
         repo = identity.use("github").get_repository(owner="lacebx", repo="IdentityOS")
         assert isinstance(repo, CapabilityResult)
         assert repo.success
-        assert repo.data["name"] == "lacebx/IdentityOS"
+        assert repo.data["name"] == "IdentityOS/IdentityOS"
 
     @pytest.mark.network
     def test_capability_proxy_access(self, identity):
@@ -139,7 +139,7 @@ class TestCapabilitySystem:
         repo = identity.capability("github").get_repository(owner="lacebx", repo="IdentityOS")
         assert isinstance(repo, CapabilityResult)
         assert repo.success
-        assert repo.data["name"] == "lacebx/IdentityOS"
+        assert repo.data["name"] == "IdentityOS/IdentityOS"
         assert "stars" in repo.data
 
     @pytest.mark.network

@@ -3,8 +3,8 @@
   "name": "Procedure Learning",
   "version": "1.0.0",
   "author": "IdentityOS",
-  "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
   "description": "Generalize verified multi-step tasks and promote them against protected held-out examples.",
   "provider": "core.capabilities.procedure_learning.ProcedureLearningCapability",
   "config_schema": {

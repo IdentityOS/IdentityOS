@@ -3,8 +3,8 @@
   "name": "DateTime",
   "version": "1.1.0",
   "author": "IdentityOS",
-  "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
   "description": "Get current time in any timezone, convert between zones, calculate date differences.",
   "provider": "core.capabilities.datetime.DateTimeCapability",
   "config_schema": {

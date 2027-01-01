@@ -3,8 +3,8 @@
   "name": "GitHub Integration",
   "version": "1.0.0",
   "author": "IdentityOS",
-  "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
   "description": "Search repositories, review pull requests, find beginner-friendly issues, summarize releases, list commits and branches.",
   "provider": "core.capabilities.github.GithubCapability",
   "config_schema": {
@@ -33,7 +33,7 @@
     },
     {
       "name": "github.review_pull_request",
-      "description": "Review a pull request — fetches details, diff summary, and status",
+      "description": "Review a pull request \u2014 fetches details, diff summary, and status",
       "permission": "public"
     },
     {

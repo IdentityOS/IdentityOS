@@ -92,8 +92,13 @@ class PrincipalProfile:
         return not (self.github_bio or self.github_name or self.top_repos or self.portfolio_text)
 
 
-def derive_github_user(project_url: str = "https://github.com/lacebx/IdentityOS") -> str:
-    """Derive the principal's GitHub username from the project's repo URL."""
+def derive_github_user(project_url: str) -> str:
+    """Derive the owner segment from a GitHub URL.
+
+    The owner may be an organization, not a person. Callers needing the
+    principal's username must use the explicit principal constant, not
+    derive it from the organization-owned project repository.
+    """
     match = re.search(r"github\.com/([A-Za-z0-9-]+)", project_url or "")
     return match.group(1) if match else ""
 

@@ -1,5 +1,5 @@
 {
-  "registry": "https://raw.githubusercontent.com/lacebx/IdentityOS/main/registry",
+  "registry": "https://raw.githubusercontent.com/IdentityOS/IdentityOS/main/registry",
   "description": "Capability Marketplace \u2014 installable skills for AI identities",
   "capabilities": [
     {
@@ -118,7 +118,7 @@
       "version": "1.0.0",
       "description": "Analyze codebase architecture, detect coupling, evaluate layer separation, identify weaknesses",
       "author": "Daedalus",
-      "skills": 5,
+      "skills": 6,
       "permissions": [
         "public"
       ],

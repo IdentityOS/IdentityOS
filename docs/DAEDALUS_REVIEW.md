@@ -54,3 +54,38 @@ Provider-backed IdentityBench and Daedalus jobs share the
 competing requests and prevents a newer run from erasing evidence from an older
 one. The review starts only after independent checks have reached terminal
 states.
+
+## Grounded repo understanding
+
+Daedalus does not claim architecture understanding from its prompt. Repo
+answers are grounded at runtime in deterministic evidence:
+
+* An AST system map of the trusted base checkout (modules, symbols,
+  imports, tests) with file:line citations. Changed modules are mapped
+  to their importers and candidate tests; candidate tests are labeled
+  as candidates, not proven coverage.
+* Curated knowledge cards (vision, laws, architecture, subsystem
+  status) retrieved within a token budget, each with evidence refs and
+  a status of working, broken, fixed-in-corrected, mixed, or
+  unverified. Stale or tree-specific facts are labeled as such.
+* Diff regression signals: removed tests, removed assertions, deleted
+  test files, removed public functions/classes, and newly skipped
+  tests. Absence of signals does not prove safety.
+
+Unknown is not clean. No diff, an unreadable or escaping diff path, or
+no independent check evidence produces `UNKNOWN`/`INCONCLUSIVE`, never
+`READY`. Capability readiness requires positive evidence: a readable
+non-empty diff, no forbidden-import violations, no regression signals,
+no new debt markers, and test files in the diff when source changes.
+
+Architecture import rules are derived from the codebase: runtime-to-core
+and cli-to-core/runtime are allowed; Atlas must not import runtime or
+Prometheus, IdentityBench must not import runtime or Prometheus
+directly, Prometheus and core must not depend on Atlas. Only real
+import statements count; strings and comments mentioning an import are
+not violations.
+
+Untrusted PR text is sanitized before rendering, common secret patterns
+are redacted before any model call, and model recommendations are
+recorded only after a valid structured verdict, as unverified
+suggestions.

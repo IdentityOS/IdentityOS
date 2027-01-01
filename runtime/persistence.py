@@ -21,19 +21,75 @@ Design principles:
 from __future__ import annotations
 
 import abc
+import contextlib
 import copy
 import hashlib
 import json
 import sqlite3
+import threading
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-Unix platforms
+    fcntl = None  # type: ignore[assignment]
 
 # ---------------------------------------------------------------------------
 # Schema version — bump this when the persisted format changes
 # ---------------------------------------------------------------------------
 SCHEMA_VERSION = "1.0.0"
+
+
+def _memory_recency_key(index: int, memory: dict[str, Any]) -> tuple[str, float, int]:
+    """Rank duplicate-id records so the most recent version wins.
+
+    Real archives contain duplicate-id groups where the earliest row differs
+    from the most recently accessed one. Rank by last_accessed (falling back
+    to updated_at, then created_at), then access_count, then file position
+    (later append wins ties).
+    """
+    stamp = ""
+    for field in ("last_accessed", "updated_at", "created_at"):
+        value = memory.get(field)
+        if value in (None, ""):
+            continue
+        if isinstance(value, (int, float)):
+            stamp = datetime.fromtimestamp(value, tz=timezone.utc).isoformat()
+        else:
+            stamp = str(value)
+        break
+    try:
+        access_count = float(memory.get("access_count") or 0)
+    except (TypeError, ValueError):
+        access_count = 0.0
+    return (stamp, access_count, index)
+
+
+def dedupe_memory_records(
+    memories: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Collapse duplicate memory ids to their most recent record.
+
+    Records without an id are kept as-is. The surviving record keeps the
+    position of the winning row.
+    """
+    best: dict[Any, tuple[tuple[str, float, int], int, dict[str, Any]]] = {}
+    passthrough: list[tuple[int, dict[str, Any]]] = []
+    for index, memory in enumerate(memories):
+        if not isinstance(memory, dict) or not memory.get("id"):
+            passthrough.append((index, memory))
+            continue
+        key = _memory_recency_key(index, memory)
+        current = best.get(memory["id"])
+        if current is None or key > current[0]:
+            best[memory["id"]] = (key, index, memory)
+    merged = passthrough + [(index, memory) for _, index, memory in best.values()]
+    merged.sort(key=lambda item: item[0])
+    return [memory for _, memory in merged]
 
 
 # ---------------------------------------------------------------------------
@@ -104,6 +160,14 @@ class StorageBackend(abc.ABC):
         Default implementation is a no-op.
         """
 
+    def delete_memory(self, identity_id: str, memory_id: str) -> bool:
+        """Delete one persisted memory by id. Returns True if one was removed.
+
+        Default implementation is a no-op returning False; backends that
+        persist memories should override this so forget() survives restart.
+        """
+        return False
+
     def delete_user_memories(self, identity_id: str, user_id: str) -> int:
         """Delete one user's memories while retaining other users and shared state."""
         return 0
@@ -162,38 +226,63 @@ class InMemoryBackend(StorageBackend):
     def __init__(self) -> None:
         self._data: dict[str, dict[str, dict[str, Any]]] = {}
         self._memories: dict[str, list[dict[str, Any]]] = {}
+        self._lock = threading.RLock()
 
     def save(self, identity_id: str, namespace: str, data: dict[str, Any]) -> None:
-        self._data.setdefault(identity_id, {})[namespace] = copy.deepcopy(data)
+        with self._lock:
+            self._data.setdefault(identity_id, {})[namespace] = copy.deepcopy(data)
 
     def load(self, identity_id: str, namespace: str) -> Optional[dict[str, Any]]:
-        data = self._data.get(identity_id, {}).get(namespace)
-        return copy.deepcopy(data) if data is not None else None
+        with self._lock:
+            data = self._data.get(identity_id, {}).get(namespace)
+            return copy.deepcopy(data) if data is not None else None
 
     def list_namespaces(self, identity_id: str) -> list[str]:
-        return sorted(self._data.get(identity_id, {}))
+        with self._lock:
+            return sorted(self._data.get(identity_id, {}))
 
     def delete(self, identity_id: str, namespace: str) -> None:
-        self._data.get(identity_id, {}).pop(namespace, None)
+        with self._lock:
+            self._data.get(identity_id, {}).pop(namespace, None)
 
     def list_identities(self) -> list[str]:
-        return sorted(set(self._data) | set(self._memories))
+        with self._lock:
+            return sorted(set(self._data) | set(self._memories))
 
     def save_memory(self, identity_id: str, memory: dict[str, Any]) -> None:
-        self._memories.setdefault(identity_id, []).append(copy.deepcopy(memory))
+        with self._lock:
+            memories = self._memories.setdefault(identity_id, [])
+            memory_id = memory.get("id")
+            if memory_id:
+                # Upsert: a correction replaces the old record instead of
+                # appending a duplicate id that a loader might resurrect.
+                memories[:] = [m for m in memories if m.get("id") != memory_id]
+            memories.append(copy.deepcopy(memory))
 
     def load_memories(self, identity_id: str) -> list[dict[str, Any]]:
-        return copy.deepcopy(self._memories.get(identity_id, []))
+        with self._lock:
+            return dedupe_memory_records(
+                copy.deepcopy(self._memories.get(identity_id, []))
+            )
 
     def delete_memories(self, identity_id: str) -> None:
-        self._memories.pop(identity_id, None)
+        with self._lock:
+            self._memories.pop(identity_id, None)
+
+    def delete_memory(self, identity_id: str, memory_id: str) -> bool:
+        with self._lock:
+            memories = self._memories.get(identity_id, [])
+            kept = [m for m in memories if m.get("id") != memory_id]
+            self._memories[identity_id] = kept
+            return len(kept) != len(memories)
 
     def delete_user_memories(self, identity_id: str, user_id: str) -> int:
-        memories = self._memories.get(identity_id, [])
-        kept = [memory for memory in memories if memory.get("user_id", identity_id) != user_id]
-        deleted = len(memories) - len(kept)
-        self._memories[identity_id] = kept
-        return deleted
+        with self._lock:
+            memories = self._memories.get(identity_id, [])
+            kept = [memory for memory in memories if memory.get("user_id", identity_id) != user_id]
+            deleted = len(memories) - len(kept)
+            self._memories[identity_id] = kept
+            return deleted
 
 
 # ---------------------------------------------------------------------------
@@ -212,9 +301,82 @@ class JSONFileBackend(StorageBackend):
     Atomic writes via a tmp-file + rename pattern.
     """
 
+    # Per-identity-directory locks shared by every backend instance in this
+    # process. Each entry also tracks the open lock-file handle so nested
+    # (same-thread) acquisition does not flock against itself.
+    _lock_registry: dict[str, dict[str, Any]] = {}
+    _lock_registry_guard = threading.Lock()
+
     def __init__(self, root_dir: str = ".identity_store") -> None:
         self.root = Path(root_dir).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
+
+    @classmethod
+    @contextlib.contextmanager
+    def _locked(cls, directory: Path) -> Iterator[None]:
+        """Serialize access to one identity directory.
+
+        A threading.RLock serializes threads and separate backend instances
+        in this process; an fcntl.flock on ``.identityos.lock`` inside the
+        directory serializes separate processes (Unix). On platforms without
+        fcntl only the thread lock applies. The directory must already exist.
+        """
+        key = str(directory)
+        with cls._lock_registry_guard:
+            entry = cls._lock_registry.setdefault(
+                key, {"lock": threading.RLock(), "depth": 0, "handle": None}
+            )
+        entry["lock"].acquire()
+        try:
+            if entry["depth"] == 0 and fcntl is not None:
+                try:
+                    handle = (directory / ".identityos.lock").open("a+")
+                    try:
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+                    except BaseException:
+                        handle.close()
+                        raise
+                except OSError:
+                    # E.g. a read-only store directory: fall back to the
+                    # thread lock rather than failing the operation. Writes
+                    # to such a store fail on their own merits.
+                    handle = None
+                entry["handle"] = handle
+            entry["depth"] += 1
+            try:
+                yield
+            finally:
+                entry["depth"] -= 1
+                if entry["depth"] == 0 and entry["handle"] is not None:
+                    handle = entry["handle"]
+                    entry["handle"] = None
+                    try:
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                    finally:
+                        handle.close()
+        finally:
+            entry["lock"].release()
+
+    @contextlib.contextmanager
+    def _identity_lock(
+        self, identity_id: str, *, create: bool = False
+    ) -> Iterator[None]:
+        """Hold the identity lock, creating the identity dir first if asked.
+
+        Without ``create`` and with no directory on disk there is nothing to
+        lock (and nothing stored), so this is a no-op context.
+        """
+        if create:
+            directory = self._identity_dir(identity_id, create=True)
+        else:
+            directories = self._identity_dirs(identity_id)
+            if not directories:
+                yield
+                return
+            # Prefer the current-format dir; legacy-only stores lock there.
+            directory = directories[-1]
+        with self._locked(directory):
+            yield
 
     @staticmethod
     def _validate_key(value: str, *, label: str) -> str:
@@ -311,55 +473,62 @@ class JSONFileBackend(StorageBackend):
         return None
 
     def save(self, identity_id: str, namespace: str, data: dict[str, Any]) -> None:
-        path = self._ns_path(identity_id, namespace, create=True)
-        envelope = {
-            "format": "identityos-json-v2",
-            "namespace": namespace,
-            "data": data,
-        }
-        self._write_json(path, envelope)
+        # The lock prevents torn/interleaved whole-blob writes. It cannot
+        # merge stale in-memory state: two processes saving the same blob
+        # (fact_store, user_profile) are still last-writer-wins.
+        with self._identity_lock(identity_id, create=True):
+            path = self._ns_path(identity_id, namespace, create=True)
+            envelope = {
+                "format": "identityos-json-v2",
+                "namespace": namespace,
+                "data": data,
+            }
+            self._write_json(path, envelope)
 
     def load(self, identity_id: str, namespace: str) -> Optional[dict[str, Any]]:
-        path = self._ns_path(identity_id, namespace)
-        if path.exists():
-            envelope = json.loads(path.read_text(encoding="utf-8"))
-            if (
-                envelope.get("format") != "identityos-json-v2"
-                or envelope.get("namespace") != namespace
-                or not isinstance(envelope.get("data"), dict)
-            ):
-                raise ValueError(f"Invalid persisted namespace envelope: {namespace}")
-            return envelope["data"]
-        legacy_path = self._legacy_ns_path(identity_id, namespace)
-        if legacy_path is None:
-            return None
-        return json.loads(legacy_path.read_text(encoding="utf-8"))
+        with self._identity_lock(identity_id):
+            path = self._ns_path(identity_id, namespace)
+            if path.exists():
+                envelope = json.loads(path.read_text(encoding="utf-8"))
+                if (
+                    envelope.get("format") != "identityos-json-v2"
+                    or envelope.get("namespace") != namespace
+                    or not isinstance(envelope.get("data"), dict)
+                ):
+                    raise ValueError(f"Invalid persisted namespace envelope: {namespace}")
+                return envelope["data"]
+            legacy_path = self._legacy_ns_path(identity_id, namespace)
+            if legacy_path is None:
+                return None
+            return json.loads(legacy_path.read_text(encoding="utf-8"))
 
     def list_namespaces(self, identity_id: str) -> list[str]:
-        namespaces: set[str] = set()
-        current = self._identity_dir(identity_id)
-        if current.is_dir():
-            for candidate in current.glob("namespace-*.json"):
-                candidate = self._confined_child(current, candidate.name)
-                envelope = json.loads(candidate.read_text(encoding="utf-8"))
-                namespace = envelope.get("namespace")
-                if envelope.get("format") != "identityos-json-v2" or not isinstance(namespace, str):
-                    raise ValueError(f"Invalid persisted namespace envelope: {candidate.name}")
-                namespaces.add(namespace)
-        legacy = self._legacy_identity_dir(identity_id)
-        if legacy is not None:
-            for candidate in legacy.glob("*.json"):
-                if candidate.name not in {"__identity__.json", "__memories__.json"}:
-                    namespaces.add(candidate.stem.replace("__", ":"))
-        return sorted(namespaces)
+        with self._identity_lock(identity_id):
+            namespaces: set[str] = set()
+            current = self._identity_dir(identity_id)
+            if current.is_dir():
+                for candidate in current.glob("namespace-*.json"):
+                    candidate = self._confined_child(current, candidate.name)
+                    envelope = json.loads(candidate.read_text(encoding="utf-8"))
+                    namespace = envelope.get("namespace")
+                    if envelope.get("format") != "identityos-json-v2" or not isinstance(namespace, str):
+                        raise ValueError(f"Invalid persisted namespace envelope: {candidate.name}")
+                    namespaces.add(namespace)
+            legacy = self._legacy_identity_dir(identity_id)
+            if legacy is not None:
+                for candidate in legacy.glob("*.json"):
+                    if candidate.name not in {"__identity__.json", "__memories__.json"}:
+                        namespaces.add(candidate.stem.replace("__", ":"))
+            return sorted(namespaces)
 
     def delete(self, identity_id: str, namespace: str) -> None:
-        path = self._ns_path(identity_id, namespace)
-        if path.exists():
-            path.unlink()
-        legacy_path = self._legacy_ns_path(identity_id, namespace)
-        if legacy_path is not None and legacy_path.exists():
-            legacy_path.unlink()
+        with self._identity_lock(identity_id):
+            path = self._ns_path(identity_id, namespace)
+            if path.exists():
+                path.unlink()
+            legacy_path = self._legacy_ns_path(identity_id, namespace)
+            if legacy_path is not None and legacy_path.exists():
+                legacy_path.unlink()
 
     def list_identities(self) -> list[str]:
         if not self.root.exists():
@@ -395,37 +564,64 @@ class JSONFileBackend(StorageBackend):
                 for directory in self._identity_dirs(identity_id)]
 
     def save_memory(self, identity_id: str, memory: dict[str, Any]) -> None:
-        path = self._memories_path(identity_id, create=True)
-        memories: list[dict[str, Any]] = []
-        if path.exists():
-            memories = json.loads(path.read_text(encoding="utf-8"))
-        memories.append(memory)
-        self._write_json(path, memories)
+        # The whole read-modify-write runs under the identity lock (thread
+        # lock + cross-process flock), so concurrent writers cannot
+        # overwrite each other with a stale snapshot. Records with an id
+        # upsert: any existing record(s) with the same id are replaced, so
+        # a correction does not append a duplicate id.
+        with self._identity_lock(identity_id, create=True):
+            path = self._memories_path(identity_id, create=True)
+            memories: list[dict[str, Any]] = []
+            if path.exists():
+                memories = json.loads(path.read_text(encoding="utf-8"))
+            memory_id = memory.get("id")
+            if memory_id:
+                memories = [m for m in memories if m.get("id") != memory_id]
+            memories.append(memory)
+            self._write_json(path, memories)
 
     def load_memories(self, identity_id: str) -> list[dict[str, Any]]:
-        memories: list[dict[str, Any]] = []
-        for path in self._memory_paths(identity_id):
-            if path.exists():
-                memories.extend(json.loads(path.read_text(encoding="utf-8")))
-        return memories
+        with self._identity_lock(identity_id):
+            memories: list[dict[str, Any]] = []
+            for path in self._memory_paths(identity_id):
+                if path.exists():
+                    memories.extend(json.loads(path.read_text(encoding="utf-8")))
+            # Migration guard for archives with duplicate-id groups: keep
+            # the most recent version of each id, not the first row.
+            return dedupe_memory_records(memories)
 
     def delete_memories(self, identity_id: str) -> None:
-        for path in self._memory_paths(identity_id):
-            if path.exists():
-                path.unlink()
+        with self._identity_lock(identity_id):
+            for path in self._memory_paths(identity_id):
+                if path.exists():
+                    path.unlink()
+
+    def delete_memory(self, identity_id: str, memory_id: str) -> bool:
+        with self._identity_lock(identity_id):
+            deleted = False
+            for path in self._memory_paths(identity_id):
+                if not path.exists():
+                    continue
+                memories = json.loads(path.read_text(encoding="utf-8"))
+                kept = [m for m in memories if m.get("id") != memory_id]
+                if len(kept) != len(memories):
+                    self._write_json(path, kept)
+                    deleted = True
+            return deleted
 
     def delete_user_memories(self, identity_id: str, user_id: str) -> int:
-        deleted = 0
-        for path in self._memory_paths(identity_id):
-            if not path.exists():
-                continue
-            memories = json.loads(path.read_text(encoding="utf-8"))
-            kept = [memory for memory in memories if memory.get("user_id", identity_id) != user_id]
-            path_deleted = len(memories) - len(kept)
-            if path_deleted:
-                self._write_json(path, kept)
-                deleted += path_deleted
-        return deleted
+        with self._identity_lock(identity_id):
+            deleted = 0
+            for path in self._memory_paths(identity_id):
+                if not path.exists():
+                    continue
+                memories = json.loads(path.read_text(encoding="utf-8"))
+                kept = [memory for memory in memories if memory.get("user_id", identity_id) != user_id]
+                path_deleted = len(memories) - len(kept)
+                if path_deleted:
+                    self._write_json(path, kept)
+                    deleted += path_deleted
+            return deleted
 
 
 # ---------------------------------------------------------------------------
@@ -449,8 +645,14 @@ class SQLiteBackend(StorageBackend):
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        conn = sqlite3.connect(self.db_path, timeout=30.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
+        # WAL lets readers proceed during a write; busy_timeout makes
+        # concurrent writers queue instead of failing with "database is
+        # locked". journal_mode is persistent for the database file.
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=30000")
+        conn.execute("PRAGMA synchronous=NORMAL")
         return conn
 
     def _init_db(self) -> None:
@@ -462,6 +664,16 @@ class SQLiteBackend(StorageBackend):
                     payload     TEXT NOT NULL,
                     updated_at  REAL NOT NULL,
                     PRIMARY KEY (identity_id, namespace)
+                )
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS identity_memories (
+                    identity_id TEXT NOT NULL,
+                    memory_id   TEXT NOT NULL,
+                    user_id     TEXT,
+                    payload     TEXT NOT NULL,
+                    updated_at  REAL NOT NULL,
+                    PRIMARY KEY (identity_id, memory_id)
                 )
             """)
             conn.commit()
@@ -506,9 +718,70 @@ class SQLiteBackend(StorageBackend):
     def list_identities(self) -> list[str]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT DISTINCT identity_id FROM identity_store ORDER BY identity_id"
+                "SELECT identity_id FROM identity_store "
+                "UNION SELECT identity_id FROM identity_memories "
+                "ORDER BY identity_id"
             ).fetchall()
         return [r["identity_id"] for r in rows]
+
+    # ------------------------------------------------------------------
+    # Memory persistence — one row per memory, upsert by id
+    # ------------------------------------------------------------------
+
+    def save_memory(self, identity_id: str, memory: dict[str, Any]) -> None:
+        # Records without an id get a generated row key; the payload itself
+        # is stored unchanged so load returns exactly what was saved.
+        memory_id = str(memory.get("id") or uuid.uuid4())
+        payload = json.dumps(memory, default=str)
+        with self._connect() as conn:
+            conn.execute("""
+                INSERT INTO identity_memories
+                    (identity_id, memory_id, user_id, payload, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(identity_id, memory_id)
+                DO UPDATE SET user_id=excluded.user_id,
+                              payload=excluded.payload,
+                              updated_at=excluded.updated_at
+            """, (identity_id, memory_id, memory.get("user_id"), payload, time.time()))
+            conn.commit()
+
+    def load_memories(self, identity_id: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT payload FROM identity_memories "
+                "WHERE identity_id=? ORDER BY rowid",
+                (identity_id,),
+            ).fetchall()
+        return [json.loads(r["payload"]) for r in rows]
+
+    def delete_memories(self, identity_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "DELETE FROM identity_memories WHERE identity_id=?",
+                (identity_id,),
+            )
+            conn.commit()
+
+    def delete_memory(self, identity_id: str, memory_id: str) -> bool:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM identity_memories WHERE identity_id=? AND memory_id=?",
+                (identity_id, memory_id),
+            )
+            conn.commit()
+        return cursor.rowcount > 0
+
+    def delete_user_memories(self, identity_id: str, user_id: str) -> int:
+        # Mirrors the JSON backend: a record with no user_id belongs to the
+        # identity-scoped default user.
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM identity_memories WHERE identity_id=? "
+                "AND COALESCE(user_id, ?) = ?",
+                (identity_id, identity_id, user_id),
+            )
+            conn.commit()
+        return cursor.rowcount
 
 
 # ---------------------------------------------------------------------------

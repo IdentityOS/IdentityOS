@@ -2,12 +2,14 @@
 """
 Daedalus Autonomous Actions — proactive engineering maintenance for IdentityOS.
 
-Daedalus runs periodically (daily/weekly) and:
-1. Checks benchmark trends and updates the Engineering Journal
-2. Reviews goal progress and evolves goals.json lifecycle
-3. Detects stale goals and creates initiative proposals
-4. Updates the Engineering Journal instead of creating new issues each day
-5. Proposes PRs for low-risk improvements
+Daedalus runs daily and:
+1. Checks cached benchmark trends for declining categories
+2. Reports goal progress from .daedalus/goals.json (no lifecycle evolution)
+3. Lists high-priority goals with no observations (detect-initiatives)
+4. Updates the current week's Engineering Journal issue
+
+It does not propose PRs, implement changes, or claim test/benchmark
+results it did not read. Absent evidence is reported as UNKNOWN.
 """
 
 from __future__ import annotations
@@ -21,12 +23,12 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
-DAEDALUS_SIGNATURE = "\u2014 Daedalus\nLace's Engineering Partner\nIdentityOS"
+DAEDALUS_SIGNATURE = "-- Daedalus\nLace's Engineering Partner\nIdentityOS"
 ENGINEERING_JOURNAL_LABEL = "engineering-journal"
-ENGINEERING_JOURNAL_TITLE_PREFIX = "Engineering Journal \u2014 Week"
+ENGINEERING_JOURNAL_TITLE_PREFIX = "Engineering Journal - Week"
 
 GITHUB_TOKEN = os.environ.get("DAEDALUS_GITHUB_TOKEN") or os.environ.get("GITHUB_TOKEN", "")
-GITHUB_REPO = os.environ.get("GITHUB_REPOSITORY", "lacebx/IdentityOS")
+GITHUB_REPO = os.environ.get("GITHUB_REPOSITORY", "IdentityOS/IdentityOS")
 
 
 def run_gh(args: List[str]) -> str:
@@ -46,9 +48,21 @@ def run_gh(args: List[str]) -> str:
 
 def load_goals() -> Dict[str, Any]:
     path = Path(".daedalus/goals.json")
-    if path.exists():
-        return json.loads(path.read_text())
-    return {"primary_goals": [], "observations": [], "initiatives": []}
+    empty = {"primary_goals": [], "observations": [], "initiatives": []}
+    if not path.exists():
+        return empty
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return empty
+    if not isinstance(data, dict):
+        return empty
+    for key in empty:
+        if not isinstance(data.get(key), list):
+            data[key] = []
+    data["primary_goals"] = [g for g in data["primary_goals"]
+                             if isinstance(g, dict)]
+    return data
 
 
 def save_goals(goals: Dict[str, Any]) -> None:
@@ -104,7 +118,7 @@ def find_or_create_journal_issue() -> Optional[int]:
         try:
             issues = json.loads(result)
             for issue in issues:
-                if issue.get("title", "").startswith(ENGINEERING_JOURNAL_TITLE_PREFIX):
+                if issue.get("title", "") == title:
                     return issue["number"]
         except json.JSONDecodeError:
             pass
@@ -127,6 +141,18 @@ def update_journal_issue(issue_num: int, body: str) -> bool:
     return bool(result)
 
 
+def _read_evidence(env_name: str, default_path: str, limit: int = 1500) -> str:
+    path = Path(os.environ.get(env_name, default_path))
+    try:
+        if path.exists():
+            text = path.read_text(encoding="utf-8", errors="replace").strip()
+            if text:
+                return text[-limit:]
+    except OSError:
+        pass
+    return "UNKNOWN: no evidence file was supplied to the journal."
+
+
 def generate_daily_entry() -> str:
     goals = load_goals()
     benchmark_findings = check_benchmark_health()
@@ -146,7 +172,9 @@ def generate_daily_entry() -> str:
         memory_context_lines = ["### Past Recommendations"]
         for r in memory.get("recommendations", [])[-5:]:
             status = "✓" if r.get("outcome") == "followed" else "✗" if r.get("outcome") == "ignored" else "○"
-            memory_context_lines.append(f"{status} {r['recommendation'][:100]}")
+            if isinstance(r, dict):
+                memory_context_lines.append(
+                    f"{status} {str(r.get('recommendation', ''))[:100]}")
         memory_context_lines.append("")
         for r in memory.get("weekly_reports", [])[-2:]:
             memory_context_lines.append(f"Previous report ({r.get('date', '?')}): health={r.get('overall_health', '?')}")
@@ -156,16 +184,19 @@ def generate_daily_entry() -> str:
         user_prompt = f"""## Engineering Journal - Week {week_num} ({report_date})
 
 ### Active Goals ({len(active)})
-{chr(10).join(f"- [{g['priority']}] {g['goal'][:80]}" for g in sorted(active, key=lambda x: -x.get('priority', 0)))}
+{chr(10).join(f"- [{g.get('priority', 0)}] {str(g.get('goal', ''))[:80]}" for g in sorted(active, key=lambda x: -x.get('priority', 0) if isinstance(x.get('priority', 0), (int, float)) else 0))}
 
 ### Completed Goals
-{chr(10).join(f"- {g['goal'][:80]}" for g in completed[:5]) if completed else "None this week"}
+{chr(10).join(f"- {str(g.get('goal', ''))[:80]}" for g in completed[:5]) if completed else "None this week"}
 
 ### Benchmark Health
 {bench_text}
 
-### Raw Test Results
-{chr(10).join(f"- {f['message']}" for f in benchmark_findings[:5]) if benchmark_findings else "Tests passed."}
+### Raw Test Results (tail of supplied evidence file)
+{_read_evidence("DAEDALUS_TEST_RESULTS", "/tmp/daily-test-results.txt")}
+
+### Benchmark Smoke Output (tail of supplied evidence file)
+{_read_evidence("DAEDALUS_BENCHMARK_RESULTS", "/tmp/daily-benchmark.txt")}
 
 Generate the weekly engineering report in the specified JSON format."""
 
@@ -192,7 +223,7 @@ Generate the weekly engineering report in the specified JSON format."""
                 llm_narrative = f"""
 ### Daedalus Assessment
 
-**Overall Health:** {parsed.get('overall_health', '?')}/100 -- Trend: **{parsed.get('trend', 'stable')}**
+**Overall Health (model estimate, not measured):** {parsed.get('overall_health', '?')}/100 -- Trend: **{parsed.get('trend', 'stable')}**
 
 {parsed.get('narrative', '')}
 
@@ -205,8 +236,11 @@ Generate the weekly engineering report in the specified JSON format."""
 """
             except (json.JSONDecodeError, Exception):
                 llm_narrative = f"\n### Daedalus Assessment\n\n{thought.content[:1000]}\n"
-    except ImportError:
-        pass
+    except Exception as exc:
+        # Journal must still publish raw evidence if the model path fails.
+        llm_narrative = (
+            "\n### Daedalus Assessment\n\n"
+            f"UNKNOWN: model narrative unavailable ({type(exc).__name__}).\n")
 
     lines = [
         f"## Daedalus Engineering Journal",
@@ -218,6 +252,17 @@ Generate the weekly engineering report in the specified JSON format."""
         lines.append(llm_narrative)
         lines.append("")
     lines.append("### Raw Metrics")
+    lines.append("")
+    lines.append("**Test evidence (tail)**")
+    lines.append("```text")
+    lines.append(_read_evidence("DAEDALUS_TEST_RESULTS",
+                                "/tmp/daily-test-results.txt"))
+    lines.append("```")
+    lines.append("**Benchmark smoke evidence (tail)**")
+    lines.append("```text")
+    lines.append(_read_evidence("DAEDALUS_BENCHMARK_RESULTS",
+                                "/tmp/daily-benchmark.txt"))
+    lines.append("```")
     lines.append("")
     if benchmark_findings:
         lines.append("**Benchmark Health**")
@@ -238,7 +283,9 @@ Generate the weekly engineering report in the specified JSON format."""
     lines.append(f"**Active Goals ({len(active)})**")
     for g in sorted(active, key=lambda x: -x.get("priority", 0)):
         p = g.get("priority", 0)
-        name = g.get("goal", "")[:70]
+        if not isinstance(p, int) or not 0 <= p <= 10:
+            p = 0
+        name = str(g.get("goal", ""))[:70]
         lines.append(f"- [{'#'*p}{'.'*(10-p)}] **{name}** (priority {p})")
     lines.append("")
 

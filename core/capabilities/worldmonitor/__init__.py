@@ -106,7 +106,7 @@ class WorldMonitorCapability(Capability):
     version = "1.0.0"
     author = "IdentityOS"
     license = "MIT"
-    homepage = "https://github.com/lacebx/IdentityOS"
+    homepage = "https://github.com/IdentityOS/IdentityOS"
     description = "Real-time global intelligence: world briefs, country risk, markets, conflicts, cyber threats, news, disasters, sanctions, forecasts, maritime activity"
     permissions = ["public"]
 

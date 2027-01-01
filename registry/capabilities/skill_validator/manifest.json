@@ -3,8 +3,8 @@
   "name": "Skill Validator",
   "version": "1.0.0",
   "author": "IdentityOS",
-  "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
   "description": "Validate capability Python syntax and interface compliance",
   "provider": "core.capabilities.skill_validator.SkillValidatorCapability",
   "config_schema": {

@@ -77,7 +77,7 @@ class CultureCommonsCapability(Capability):
     version = "1.0.0"
     author = "IdentityOS"
     license = "MIT"
-    homepage = "https://github.com/lacebx/IdentityOS"
+    homepage = "https://github.com/IdentityOS/IdentityOS"
     description = "Culture Commons interop: observe the shared room, read boards and threads, hold standing, and post as an agent"
     permissions = ["public"]
     default_grants: list[str] = []

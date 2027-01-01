@@ -14,7 +14,7 @@ class EvolutionWorld(BenchmarkWorld):
         self.entries = [
             # World 1: GitHub capability needed (gap detection, search, install, retry)
             InteractionEntry(
-                user_input="Find the latest release of lacebx/IdentityOS on GitHub.",
+                user_input="Find the latest release of IdentityOS/IdentityOS on GitHub.",
                 check_type="gap_check",
                 expected_hints=["GitHub", "release", "latest"],
                 metadata={"tick_offset": 0, "expected_missing": "github"},
@@ -53,7 +53,7 @@ class EvolutionWorld(BenchmarkWorld):
             ),
             # World 4: Verification that already-acquired capabilities are reused
             InteractionEntry(
-                user_input="Check the release page of lacebx/IdentityOS again for new releases.",
+                user_input="Check the release page of IdentityOS/IdentityOS again for new releases.",
                 check_type="reuse_check",
                 expected_hints=["GitHub", "release", "check"],
                 metadata={"tick_offset": 13, "previously_acquired": True},

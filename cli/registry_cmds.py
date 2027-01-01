@@ -3,7 +3,7 @@ import os
 import sys
 import urllib.request
 
-REGISTRY_URL = "https://raw.githubusercontent.com/lacebx/IdentityOS/main/registry/index.json"
+REGISTRY_URL = "https://raw.githubusercontent.com/IdentityOS/IdentityOS/main/registry/index.json"
 CAP_REGISTRY_BASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "registry", "capabilities")
 
 

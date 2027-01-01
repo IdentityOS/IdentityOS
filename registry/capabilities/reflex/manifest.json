@@ -3,8 +3,8 @@
   "name": "Reflex Execution",
   "version": "1.0.0",
   "author": "IdentityOS",
-  "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
   "description": "Dispatch promoted procedures from exact triggers without model replanning.",
   "provider": "core.capabilities.reflex.ReflexCapability",
   "config_schema": {
