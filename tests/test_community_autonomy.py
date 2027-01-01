@@ -195,3 +195,24 @@ def test_completed_goal_does_not_block_repeat(store):
         {"type": "set_goal", "title": "Publish the weekly archive summary",
          "priority": 2}], now=T0 + 3 * HOUR)
     assert len(r.applied) == 1
+
+
+def test_write_artifact_versions_and_peer_visibility(store):
+    r = store.wake("ada", lambda v: [
+        {"type": "write_artifact", "title": "Checker plan",
+         "body": "step one"}], now=T0 + HOUR)
+    assert r.applied[0]["detail"]["version"] == 1
+    r = store.wake("ada", lambda v: [
+        {"type": "write_artifact", "title": "Checker plan",
+         "body": "step one and two"}], now=T0 + 2 * HOUR)
+    assert r.applied[0]["detail"]["version"] == 2
+    assert len(store.artifacts()) == 1
+    # Peers see the artifact in their view; same title from a peer is
+    # their own artifact, never an overwrite of ada's.
+    seen = {}
+    store.wake("bo", lambda v: seen.update(
+        artifacts=v["artifacts"]) or [
+        {"type": "write_artifact", "title": "Checker plan",
+         "body": "bo version"}], now=T0 + HOUR)
+    assert seen["artifacts"][0]["body"] == "step one and two"
+    assert len(store.artifacts()) == 2

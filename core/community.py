@@ -115,6 +115,16 @@ class CommunityStore:
                     kind TEXT NOT NULL,
                     detail TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS artifacts(
+                    artifact_id TEXT PRIMARY KEY,
+                    identity_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    body TEXT NOT NULL,
+                    version INTEGER NOT NULL,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL,
+                    UNIQUE(identity_id, title)
+                );
                 CREATE TABLE IF NOT EXISTS ticks(
                     tick_id TEXT PRIMARY KEY,
                     identity_id TEXT NOT NULL,
@@ -198,10 +208,18 @@ class CommunityStore:
             "ORDER BY sent_at", (identity_id,))]
         peers = [{"identity_id": m["identity_id"], "display_name": m["display_name"]}
                  for m in self.members() if m["identity_id"] != identity_id]
-        return {"me": me, "goals": goals, "inbox": inbox, "peers": peers}
+        artifacts = [dict(r) for r in self._db.execute(
+            "SELECT artifact_id, identity_id, title, body, version, updated_at "
+            "FROM artifacts ORDER BY updated_at DESC LIMIT 10")]
+        return {"me": me, "goals": goals, "inbox": inbox, "peers": peers,
+                "artifacts": artifacts}
 
     def goals(self, identity_id: str) -> List[Dict[str, Any]]:
         return self.view(identity_id)["goals"]
+
+    def artifacts(self) -> List[Dict[str, Any]]:
+        return [dict(r) for r in self._db.execute(
+            "SELECT * FROM artifacts ORDER BY created_at")]
 
     def balance(self, identity_id: str) -> int:
         return int(self.member(identity_id)["balance"])
@@ -313,6 +331,7 @@ class CommunityStore:
                 "complete_goal": self._complete_goal,
                 "send_message": self._send_message,
                 "transfer": self._transfer,
+                "write_artifact": self._write_artifact,
             }.get(kind)
             if handler is None:
                 raise ValueError(f"unknown action type: {kind!r}")
@@ -400,6 +419,35 @@ class CommunityStore:
             (message_id, actor, recipient, body, now))
         return {"message_id": message_id, "to": recipient}
 
+    def _write_artifact(self, actor: str, action: Dict[str, Any], now: float) -> Dict[str, Any]:
+        """Write real work product to the shared workspace.
+
+        Added after two model runs spent 58% of applied actions on
+        messages about work. An artifact is durable, versioned, visible
+        to every member in their view, and attributable to its author.
+        Writing the same title again updates the author's own artifact
+        and bumps its version; it never overwrites a peer's artifact.
+        """
+        title = self._text(action, "title")
+        body = self._text(action, "body")
+        row = self._db.execute(
+            "SELECT artifact_id, version FROM artifacts "
+            "WHERE identity_id=? AND title=?", (actor, title)).fetchone()
+        if row is None:
+            artifact_id = uuid.uuid4().hex
+            self._db.execute(
+                "INSERT INTO artifacts VALUES(?,?,?,?,?,?,?)",
+                (artifact_id, actor, title, body, 1, now, now))
+            return {"artifact_id": artifact_id, "title": title,
+                    "version": 1, "chars": len(body)}
+        version = int(row["version"]) + 1
+        self._db.execute(
+            "UPDATE artifacts SET body=?, version=?, updated_at=? "
+            "WHERE artifact_id=?", (body, version, now, row["artifact_id"]))
+        return {"artifact_id": row["artifact_id"], "title": title,
+                "version": version, "chars": len(body)}
+
+
     def _transfer(self, actor: str, action: Dict[str, Any], now: float) -> Dict[str, Any]:
         recipient = action.get("to")
         amount = action.get("amount")
@@ -428,7 +476,7 @@ class CommunityStore:
     def export(self) -> Dict[str, Any]:
         """Portable snapshot of the whole community state."""
         tables = {}
-        for name in ("members", "goals", "messages", "events", "ticks"):
+        for name in ("members", "goals", "messages", "events", "ticks", "artifacts"):
             tables[name] = [dict(r) for r in self._db.execute(f"SELECT * FROM {name}")]
         return {"schema_version": SCHEMA_VERSION, "tables": tables}
 
