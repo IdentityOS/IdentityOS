@@ -29,7 +29,13 @@ integrity.  It does not establish consciousness or sentience.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
 import sqlite3
 import threading
 import time
@@ -126,6 +132,18 @@ class CommunityStore:
                     updated_at REAL NOT NULL,
                     UNIQUE(identity_id, title)
                 );
+                CREATE TABLE IF NOT EXISTS verifications(
+                    verification_id TEXT PRIMARY KEY,
+                    artifact_id TEXT NOT NULL,
+                    identity_id TEXT NOT NULL,
+                    artifact_version INTEGER NOT NULL,
+                    body_sha256 TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    exit_code INTEGER,
+                    stdout TEXT NOT NULL,
+                    stderr TEXT NOT NULL,
+                    verified_at REAL NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS ticks(
                     tick_id TEXT PRIMARY KEY,
                     identity_id TEXT NOT NULL,
@@ -209,9 +227,17 @@ class CommunityStore:
             "ORDER BY sent_at", (identity_id,))]
         peers = [{"identity_id": m["identity_id"], "display_name": m["display_name"]}
                  for m in self.members() if m["identity_id"] != identity_id]
-        artifacts = [dict(r) for r in self._db.execute(
-            "SELECT artifact_id, identity_id, title, body, version, updated_at "
-            "FROM artifacts ORDER BY updated_at DESC LIMIT 10")]
+        artifacts = []
+        for r in self._db.execute(
+                "SELECT artifact_id, identity_id, title, body, version, updated_at "
+                "FROM artifacts ORDER BY updated_at DESC LIMIT 10"):
+            item = dict(r)
+            ver = self._db.execute(
+                "SELECT status, exit_code, artifact_version FROM verifications "
+                "WHERE artifact_id=? ORDER BY verified_at DESC LIMIT 1",
+                (item["artifact_id"],)).fetchone()
+            item["last_verification"] = dict(ver) if ver else None
+            artifacts.append(item)
         return {"me": me, "goals": goals, "inbox": inbox, "peers": peers,
                 "artifacts": artifacts}
 
@@ -333,6 +359,7 @@ class CommunityStore:
                 "send_message": self._send_message,
                 "transfer": self._transfer,
                 "write_artifact": self._write_artifact,
+                "verify_artifact": self._verify_artifact,
             }.get(kind)
             if handler is None:
                 raise ValueError(f"unknown action type: {kind!r}")
@@ -453,6 +480,53 @@ class CommunityStore:
                 "version": version, "chars": len(body)}
 
 
+    def _verify_artifact(self, actor: str, action: Dict[str, Any], now: float) -> Dict[str, Any]:
+        """Runtime verification of an artifact, the reality check.
+
+        Added after an identity wrote a Unit Test Results artifact
+        claiming all tests passed with no execution behind it. The
+        runtime extracts Python from the artifact (fenced block or raw
+        body), runs it in a subprocess with a timeout in a temp
+        directory and a minimal environment, and records the observed
+        exit code and output against the artifact version and body
+        hash. A model claim about its own work counts for nothing;
+        only this record establishes that code ran. This is a bounded
+        subprocess, not a hardened sandbox: run communities only where
+        executing identity-written code is acceptable.
+        """
+        artifact_id = action.get("artifact_id")
+        title = action.get("title")
+        author = action.get("author") or actor
+        if artifact_id:
+            row = self._db.execute(
+                "SELECT * FROM artifacts WHERE artifact_id=?",
+                (artifact_id,)).fetchone()
+        elif title:
+            row = self._db.execute(
+                "SELECT * FROM artifacts WHERE identity_id=? AND title=?",
+                (author, title)).fetchone()
+        else:
+            raise ValueError("verify_artifact needs artifact_id or title")
+        if row is None:
+            raise ValueError("artifact not found")
+        code = _extract_python(row["body"])
+        digest = hashlib.sha256(row["body"].encode()).hexdigest()
+        if code is None:
+            status, exit_code, out, err = "no_python_code", None, "", ""
+        else:
+            status, exit_code, out, err = _run_python(code)
+        verification_id = uuid.uuid4().hex
+        self._db.execute(
+            "INSERT INTO verifications VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (verification_id, row["artifact_id"], actor, row["version"],
+             digest, status, exit_code, out[:2000], err[:2000], now))
+        return {"verification_id": verification_id,
+                "artifact_id": row["artifact_id"], "title": row["title"],
+                "author": row["identity_id"], "version": row["version"],
+                "status": status, "exit_code": exit_code,
+                "stdout": out[:500], "stderr": err[:500]}
+
+
     def _transfer(self, actor: str, action: Dict[str, Any], now: float) -> Dict[str, Any]:
         recipient = action.get("to")
         amount = action.get("amount")
@@ -481,7 +555,7 @@ class CommunityStore:
     def export(self) -> Dict[str, Any]:
         """Portable snapshot of the whole community state."""
         tables = {}
-        for name in ("members", "goals", "messages", "events", "ticks", "artifacts"):
+        for name in ("members", "goals", "messages", "events", "ticks", "artifacts", "verifications"):
             tables[name] = [dict(r) for r in self._db.execute(f"SELECT * FROM {name}")]
         return {"schema_version": SCHEMA_VERSION, "tables": tables}
 
@@ -499,6 +573,32 @@ class CommunityStore:
                         f"VALUES({','.join('?' * len(cols))})",
                         [[row[c] for c in cols] for row in rows])
         return store
+
+
+def _extract_python(body: str) -> Optional[str]:
+    fenced = re.findall(r"```(?:python|py)?\n(.*?)```", body, re.S)
+    if fenced:
+        return "\n\n".join(fenced)
+    try:
+        compile(body, "<artifact>", "exec")
+    except SyntaxError:
+        return None
+    return body
+
+
+def _run_python(code: str, timeout: float = 10.0):
+    with tempfile.TemporaryDirectory() as tmp:
+        script = Path(tmp) / "artifact.py"
+        script.write_text(code)
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-I", str(script)], cwd=tmp,
+                env={"PATH": os.environ.get("PATH", ""), "HOME": tmp},
+                capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            return ("timeout", None, exc.stdout or "", exc.stderr or "")
+    status = "passed" if proc.returncode == 0 else "failed"
+    return status, proc.returncode, proc.stdout, proc.stderr
 
 
 def _title_overlap(a: str, b: str) -> float:

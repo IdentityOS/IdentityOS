@@ -216,3 +216,35 @@ def test_write_artifact_versions_and_peer_visibility(store):
          "body": "bo version"}], now=T0 + HOUR)
     assert seen["artifacts"][0]["body"] == "step one and two"
     assert len(store.artifacts()) == 2
+
+
+def test_verify_artifact_records_runtime_evidence(store):
+    store.wake("ada", lambda v: [
+        {"type": "write_artifact", "title": "Calc",
+         "body": "```python\nprint(2 + 3)\n```"}], now=T0 + HOUR)
+    r = store.wake("bo", lambda v: [
+        {"type": "verify_artifact", "title": "Calc", "author": "ada"}],
+        now=T0 + HOUR)
+    detail = r.applied[0]["detail"]
+    assert detail["status"] == "passed"
+    assert detail["exit_code"] == 0
+    assert "5" in detail["stdout"]
+    # The claim is now runtime evidence, visible to peers in their view.
+    seen = {}
+    store.wake("ada", lambda v: seen.update(a=v["artifacts"]) or [],
+               now=T0 + 2 * HOUR)
+    assert seen["a"][0]["last_verification"]["status"] == "passed"
+
+
+def test_verify_artifact_failure_and_no_code(store):
+    store.wake("ada", lambda v: [
+        {"type": "write_artifact", "title": "Broken",
+         "body": "raise SystemExit(3)"},
+        {"type": "write_artifact", "title": "Notes",
+         "body": "just some prose, no code here"}], now=T0 + HOUR)
+    r = store.wake("ada", lambda v: [
+        {"type": "verify_artifact", "title": "Broken"},
+        {"type": "verify_artifact", "title": "Notes"}], now=T0 + 2 * HOUR)
+    assert r.applied[0]["detail"]["status"] == "failed"
+    assert r.applied[0]["detail"]["exit_code"] == 3
+    assert r.applied[1]["detail"]["status"] == "no_python_code"
