@@ -50,6 +50,15 @@ MAX_ACTIONS_PER_WAKE = 20
 MAX_TEXT = 2000
 MAX_ARTIFACT_BODY = 8000  # work product needs more room than a message
 MAX_MESSAGES_PER_DAY = 10  # rolling 24h, per sender; stops reply loops
+# Action economy: initiative is priced in simulated credits so spam has
+# a cost, and verified outcomes earn. Costs burn, rewards mint, every
+# movement is a recorded event. Added after each new capability in
+# model runs was over-applied until the runtime priced it.
+ACTION_COSTS = {"set_goal": 1, "send_message": 1, "write_artifact": 2,
+                "verify_artifact": 3}
+REWARD_VERIFIED_PASS_AUTHOR = 10
+REWARD_VERIFIED_PASS_VERIFIER = 2
+REWARD_GOAL_COMPLETED = 5
 
 Policy = Callable[[Dict[str, Any]], List[Dict[str, Any]]]
 
@@ -363,7 +372,36 @@ class CommunityStore:
             }.get(kind)
             if handler is None:
                 raise ValueError(f"unknown action type: {kind!r}")
+            cost = ACTION_COSTS.get(kind, 0)
+            if cost and self.balance(actor) < cost:
+                raise ValueError(
+                    f"insufficient credits: {kind} costs {cost}, "
+                    f"balance {self.balance(actor)}")
             detail = handler(actor, action, now)
+            if cost:
+                self._db.execute(
+                    "UPDATE members SET balance=balance-? WHERE identity_id=?",
+                    (cost, actor))
+                detail = {**detail, "cost": cost}
+            reward = 0
+            if kind == "complete_goal":
+                reward = REWARD_GOAL_COMPLETED
+                self._db.execute(
+                    "UPDATE members SET balance=balance+? WHERE identity_id=?",
+                    (reward, actor))
+            if kind == "verify_artifact" and detail.get("status") == "passed":
+                author = detail["author"]
+                self._db.execute(
+                    "UPDATE members SET balance=balance+? WHERE identity_id=?",
+                    (REWARD_VERIFIED_PASS_AUTHOR, author))
+                reward = REWARD_VERIFIED_PASS_AUTHOR
+                if actor != author:
+                    self._db.execute(
+                        "UPDATE members SET balance=balance+? WHERE identity_id=?",
+                        (REWARD_VERIFIED_PASS_VERIFIER, actor))
+                    reward += REWARD_VERIFIED_PASS_VERIFIER
+            if reward:
+                detail = {**detail, "reward": reward}
         except (ValueError, KeyError) as exc:
             self._event(now, actor, "action_rejected",
                         {"action": _safe(action), "reason": str(exc)})

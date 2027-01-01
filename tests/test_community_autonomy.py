@@ -43,8 +43,8 @@ def test_wake_sets_goal_messages_peer_and_transfers(store):
     goals = store.goals("ada")
     assert [(g["title"], g["origin"], g["status"]) for g in goals] == [
         ("Map the shared archive", "self", "active")]
-    assert store.balance("ada") == 95 and store.balance("bo") == 105
-    assert store.total_credits() == 200
+    assert store.balance("ada") == 93 and store.balance("bo") == 105
+    assert store.total_credits() == 198  # goal and message costs burned
     # Message is in Bo's inbox only, and Ada cannot see it.
     assert [m["body"] for m in store.view("bo")["inbox"]] == ["I will map the archive."]
     assert store.view("ada")["inbox"] == []
@@ -144,7 +144,7 @@ def test_restart_and_export_import_preserve_state(store, tmp_path):
     reopened.close()
 
     imported = CommunityStore.import_into(tmp_path / "imported.db", exported)
-    assert imported.total_credits() == 200
+    assert imported.total_credits() == 199  # set_goal cost burned
     assert imported.goals("ada")[0]["title"] == "Persist me"
     assert imported.member("ada")["next_wake_at"] == T0 + 2 * HOUR
     imported.close()
@@ -271,3 +271,30 @@ def test_reverify_unchanged_artifact_rejected(store):
     store.wake("bo", lambda v: seen.update(a=v["artifacts"]) or [],
                now=T0 + 2 * HOUR)
     assert "boom" in seen["a"][0]["last_verification"]["stderr"]
+
+
+def test_action_economy_costs_and_rewards(store):
+    store.wake("ada", lambda v: [
+        {"type": "write_artifact", "title": "Calc", "body": "print(1)"},
+        {"type": "set_goal", "title": "Ship calc"}], now=T0 + HOUR)
+    assert store.balance("ada") == 97  # artifact 2, goal 1
+    # Cross-verification pass pays author 10 and verifier 2, costs 3.
+    store.wake("bo", lambda v: [
+        {"type": "verify_artifact", "title": "Calc", "author": "ada"}],
+        now=T0 + HOUR)
+    assert store.balance("ada") == 107
+    assert store.balance("bo") == 99  # 100 - 3 cost + 2 reward
+    goal_id = store.goals("ada")[0]["goal_id"]
+    store.wake("ada", lambda v: [
+        {"type": "complete_goal", "goal_id": goal_id}], now=T0 + 2 * HOUR)
+    assert store.balance("ada") == 112  # completion reward 5
+
+
+def test_insufficient_credits_rejected(store):
+    store.wake("ada", lambda v: [
+        {"type": "transfer", "to": "bo", "amount": 99}], now=T0 + HOUR)
+    r = store.wake("ada", lambda v: [
+        {"type": "write_artifact", "title": "X", "body": "print(1)"}],
+        now=T0 + 2 * HOUR)
+    assert "insufficient credits" in r.rejected[0]["reason"]
+    assert store.artifacts() == []
