@@ -336,6 +336,16 @@ class CommunityStore:
         priority = action.get("priority", 2)
         if priority not in (1, 2, 3, 4):
             raise ValueError("priority must be 1..4")
+        # Duplicate guard, added after the first model run set near-identical
+        # goals twice: a new goal whose title largely overlaps an active goal
+        # of the same identity is rejected, so follow-through stays on the
+        # goal that already exists. Completed goals do not block a repeat.
+        for row in self._db.execute(
+                "SELECT goal_id, title FROM goals "
+                "WHERE identity_id=? AND status='active'", (actor,)):
+            if _title_overlap(title, row["title"]) >= 0.6:
+                raise ValueError(
+                    f"duplicate of active goal {row['goal_id']}: {row['title']!r}")
         goal_id = uuid.uuid4().hex
         self._db.execute(
             "INSERT INTO goals VALUES(?,?,?,?,?,?,?,?)",
@@ -436,6 +446,17 @@ class CommunityStore:
                         f"VALUES({','.join('?' * len(cols))})",
                         [[row[c] for c in cols] for row in rows])
         return store
+
+
+def _title_overlap(a: str, b: str) -> float:
+    """Jaccard overlap of the word sets of two goal titles."""
+    words_a = {w.strip(".,:;!?()[]{}\"'").lower() for w in a.split()}
+    words_b = {w.strip(".,:;!?()[]{}\"'").lower() for w in b.split()}
+    words_a.discard("")
+    words_b.discard("")
+    if not words_a or not words_b:
+        return 0.0
+    return len(words_a & words_b) / len(words_a | words_b)
 
 
 def _safe(action: Any) -> Any:

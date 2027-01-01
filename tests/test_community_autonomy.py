@@ -162,3 +162,36 @@ def test_daily_message_budget_stops_reply_loops(store):
         {"type": "send_message", "to": "bo", "body": "next day"}],
         now=T0 + HOUR + 86400 + 1)
     assert len(result.applied) == 1
+
+
+def test_duplicate_active_goal_rejected(store):
+    # Mirrors the first model run: near-identical goal set twice.
+    r = store.wake("ada", lambda v: [
+        {"type": "set_goal",
+         "title": "Create metadata consistency checklist for the shared archive",
+         "priority": 2}], now=T0 + HOUR)
+    assert len(r.applied) == 1
+    r = store.wake("ada", lambda v: [
+        {"type": "set_goal",
+         "title": "Draft metadata consistency checklist for the shared archive",
+         "priority": 2}], now=T0 + 2 * HOUR)
+    assert len(r.applied) == 0
+    assert "duplicate of active goal" in r.rejected[0]["reason"]
+    # A genuinely different goal still goes through.
+    r = store.wake("ada", lambda v: [
+        {"type": "set_goal", "title": "Interview peers about tooling needs",
+         "priority": 3}], now=T0 + 3 * HOUR)
+    assert len(r.applied) == 1
+
+
+def test_completed_goal_does_not_block_repeat(store):
+    r = store.wake("ada", lambda v: [
+        {"type": "set_goal", "title": "Publish the weekly archive summary",
+         "priority": 2}], now=T0 + HOUR)
+    goal_id = r.applied[0]["detail"]["goal_id"]
+    store.wake("ada", lambda v: [
+        {"type": "complete_goal", "goal_id": goal_id}], now=T0 + 2 * HOUR)
+    r = store.wake("ada", lambda v: [
+        {"type": "set_goal", "title": "Publish the weekly archive summary",
+         "priority": 2}], now=T0 + 3 * HOUR)
+    assert len(r.applied) == 1
