@@ -24,9 +24,11 @@ import abc
 import copy
 import hashlib
 import json
+import os
 import sqlite3
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Optional
 
@@ -394,37 +396,62 @@ class JSONFileBackend(StorageBackend):
         return [self._confined_child(directory, "__memories__.json")
                 for directory in self._identity_dirs(identity_id)]
 
+    @contextmanager
+    def _memory_write_lock(self, identity_id: str):
+        # Keep the lock separate from the JSON inode replaced on every commit.
+        # Never unlink it while another writer could already have it open.
+        key = self._storage_key(self._validate_key(identity_id, label="identity_id"), prefix="memory")
+        path = self._confined_child(self.root, f".{key}.lock")
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+        with os.fdopen(os.open(path, flags, 0o600), "r+b") as handle:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            yield
+
     def save_memory(self, identity_id: str, memory: dict[str, Any]) -> None:
-        path = self._memories_path(identity_id, create=True)
-        memories: list[dict[str, Any]] = []
-        if path.exists():
-            memories = json.loads(path.read_text(encoding="utf-8"))
-        memories.append(memory)
-        self._write_json(path, memories)
+        self.save_memories(identity_id, [memory])
+
+    def save_memories(self, identity_id: str, batch: list[dict[str, Any]]) -> None:
+        if not batch:
+            return
+        with self._memory_write_lock(identity_id):
+            path = self._memories_path(identity_id, create=True)
+            memories = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+            memories.extend(batch)
+            self._write_json(path, memories)
 
     def load_memories(self, identity_id: str) -> list[dict[str, Any]]:
         memories: list[dict[str, Any]] = []
         for path in self._memory_paths(identity_id):
-            if path.exists():
+            try:
                 memories.extend(json.loads(path.read_text(encoding="utf-8")))
+            except FileNotFoundError:
+                continue
         return memories
 
     def delete_memories(self, identity_id: str) -> None:
-        for path in self._memory_paths(identity_id):
-            if path.exists():
-                path.unlink()
+        with self._memory_write_lock(identity_id):
+            for path in self._memory_paths(identity_id):
+                path.unlink(missing_ok=True)
 
     def delete_user_memories(self, identity_id: str, user_id: str) -> int:
         deleted = 0
-        for path in self._memory_paths(identity_id):
-            if not path.exists():
-                continue
-            memories = json.loads(path.read_text(encoding="utf-8"))
-            kept = [memory for memory in memories if memory.get("user_id", identity_id) != user_id]
-            path_deleted = len(memories) - len(kept)
-            if path_deleted:
-                self._write_json(path, kept)
-                deleted += path_deleted
+        with self._memory_write_lock(identity_id):
+            for path in self._memory_paths(identity_id):
+                if not path.exists():
+                    continue
+                memories = json.loads(path.read_text(encoding="utf-8"))
+                kept = [memory for memory in memories if memory.get("user_id", identity_id) != user_id]
+                path_deleted = len(memories) - len(kept)
+                if path_deleted:
+                    self._write_json(path, kept)
+                    deleted += path_deleted
         return deleted
 
 

@@ -158,8 +158,7 @@ def import_identity(
     try:
         for namespace, data in payload["namespaces"].items():
             stage.save(identity_id, namespace, data)
-        for memory in payload["memories"]:
-            stage.save_memory(identity_id, memory)
+        stage.save_memories(identity_id, payload["memories"])
 
         # A portable archive without a loadable identity is not successful.
         from runtime.orchestrator import IdentityRuntime

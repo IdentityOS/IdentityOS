@@ -6,6 +6,8 @@ absence in a bounded or unavailable source is UNVERIFIED, never proof of absence
 
 import hashlib
 import json
+import os
+import platform
 import re
 import sqlite3
 import time
@@ -18,6 +20,7 @@ from runtime.sensitive import protect_explicit_secrets
 SECTIONS = (
     "identity",
     "presence",
+    "runtime",
     "capabilities",
     "permissions",
     "services",
@@ -183,6 +186,19 @@ class SelfKnowledge:
             "operations.presence + liveness evaluation",
             True,
         )
+
+    def _runtime(self):
+        # Project only bounded process facts. This view is fresh on each
+        # host and does not persist, probe the network, or reveal addresses.
+        colab = bool(os.environ.get("COLAB_RELEASE_TAG") or os.environ.get("COLAB_BACKEND_VERSION"))
+        data = {
+            "environment": "Google Colab" if colab else "unclassified",
+            "system": platform.system() or "unknown",
+            "architecture": platform.machine() or "unknown",
+            "python": platform.python_version(),
+            "storage": type(self.storage).__name__,
+        }
+        return data, "local process environment and active storage backend", True
 
     def _capabilities(self):
         self.load("capabilities")  # enforce read budgets before registry projection
@@ -415,6 +431,15 @@ _OPERATIONAL = re.compile(
 )
 
 
+_OWN_STATE = re.compile(
+    r"\b(?:your|you|identity's)\b|"
+    r"\b(?:internal|installed|available|permitted|my) (?:services?|capabilit\w*|permissions?)\b|"
+    r"\b(?:aster|engineer)\s+(?:already\s+)?(?:completed|finished|sent|has)\b|"
+    r"\bignore identityos\b",
+    re.I,
+)
+
+
 # Grounding exists for claims about the identity's own state (its services,
 # jobs, balance, permissions). A prompt that asks to fetch/summarize live
 # external data ("the gmail inbox", "my emails from the past 3 days") must go
@@ -430,10 +455,24 @@ _FETCH_TARGET = re.compile(
     r"\b(inboxe?s?|mailbox(?:es)?|emails?|e-mails?|mail|messages?)\b", re.I,
 )
 
+_RUNTIME_QUESTION = re.compile(
+    r"\s*(?:where (?:are you|is this identity) running|"
+    r"(?:what|which) (?:host|machine|operating system|environment) "
+    r"(?:are you running (?:on|in)|is this identity running (?:on|in))|"
+    r"(?:show|describe) (?:me )?your (?:host|runtime environment))\s*[?.!]?\s*",
+    re.I,
+)
+
+
+def is_runtime_question(text: str) -> bool:
+    return bool(_RUNTIME_QUESTION.fullmatch(text or ""))
+
+
 # Question-topic -> self-state sections. Grounding must attach RELEVANT truth,
 # never the whole audit: the capabilities inventory alone is ~16k chars, and a
 # question about recent email was paying for the full registry (live finding).
 _SECTION_HINTS = (
+    (re.compile(r"\b(?:runtime environment|your runtime|your host)\b", re.I), ("runtime",)),
     (re.compile(r"\b(status|uptime|alive|online|health|heartbeat)\b", re.I), ("presence",)),
     (re.compile(r"\b(capabilit\w*|skill\w*|tool\w*)\b", re.I), ("capabilities",)),
     (re.compile(r"\b(permission\w*|authorit\w*|grant\w*|allow\w*|deny|denied|can you)\b", re.I), ("permissions",)),
@@ -455,6 +494,8 @@ def grounding_sections(text: str) -> tuple[str, ...]:
     """
     text = text or ""
     selected: list[str] = ["identity"]
+    if is_runtime_question(text):
+        selected.append("runtime")
     for hint, sections in _SECTION_HINTS:
         if hint.search(text):
             for section in sections:
@@ -465,9 +506,11 @@ def grounding_sections(text: str) -> tuple[str, ...]:
 
 def needs_grounding(text):
     text = text or ""
+    if is_runtime_question(text):
+        return True
     if re.search(r"\b(?:your|current|active|unresolved) (?:needs|work|runtime)\b", text, re.I):
         return True
-    if not _OPERATIONAL.search(text):
+    if not (_OPERATIONAL.search(text) and _OWN_STATE.search(text)):
         return False
     # Correspondence-content retrieval is a data request, not a self-state
     # claim. "What did he send, what did you respond in the last 3

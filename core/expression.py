@@ -27,6 +27,15 @@ def catalog(snapshot):
     identity = data("identity")
     if identity.get("name"):
         add("identity", "name", f"I am {identity['name']}.")
+    runtime = data("runtime")
+    if runtime:
+        environment = runtime["environment"]
+        prefix = f"I am running in {environment} on " if environment != "unclassified" else "I am running on "
+        add(
+            "runtime", "host",
+            f"{prefix}{runtime['system']} ({runtime['architecture']}), "
+            f"with Python {runtime['python']} and {runtime['storage']}.",
+        )
     objective = data("presence").get("current_objective")
     if objective:
         add("presence", "objective", f"My current objective is {objective}.")

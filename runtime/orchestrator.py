@@ -442,21 +442,27 @@ class IdentityRuntime:
         if not self._storage:
             return 0
         mem_dicts = self._storage.load_memories(identity_id)
-        count = 0
-        for d in mem_dicts:
+        latest: Dict[str, MemoryFragment] = {}
+        for data in mem_dicts:
             try:
-                if "user_id" not in d:
-                    # Legacy memories belonged to the old identity-scoped
-                    # default user. Never expose them to an explicit user.
-                    d = dict(d)
-                    d["user_id"] = identity_id
-                frag = MemoryFragment.from_dict(d)
-                if self.memory_store.get(frag.id):
-                    continue
-                self.memory_store.add(frag)
-                count += 1
-            except Exception:
+                # Legacy rows without a user owner belonged to the identity-scoped default.
+                frag = MemoryFragment.from_dict({"user_id": identity_id, **data})
+            except (TypeError, ValueError, AttributeError):
                 continue
+            if frag.identity_id not in ("", identity_id):
+                continue
+            frag.identity_id = identity_id
+            previous = latest.get(frag.id)
+            if previous and previous.user_id != frag.user_id:
+                continue
+            # Edits are appended, including after a legacy store is migrated.
+            latest[frag.id] = frag
+        count = 0
+        for frag in latest.values():
+            if self.memory_store.get(frag.id):
+                continue
+            self.memory_store.add(frag)
+            count += 1
         return count
 
     def _persist_memory(self, memory: MemoryFragment) -> None:
@@ -464,8 +470,8 @@ class IdentityRuntime:
             return
         try:
             self._storage.save_memory(memory.identity_id, memory.to_dict())
-        except Exception:
-            pass
+        except Exception as exc:
+            self._emit_subsystem_failure("memory_persistence", exc, identity_id=memory.identity_id)
 
     def _persist_timeline(self, identity_id: str) -> None:
         if not self._storage:
@@ -969,12 +975,15 @@ class IdentityRuntime:
                 _executive_state_block = ""
         trace.end_stage("executive", stage_started)
 
+        from core.self_knowledge import is_runtime_question
+        _host_query = self._storage is not None and is_runtime_question(sanitized_input)
+
         # Promoted exact-match procedures can skip model planning, but they
         # still enter the durable Executive and the normal post-processing,
         # evaluation, memory, timeline, and persistence path below.
         _reflex_dispatch = None
         stage_started = trace.start_stage()
-        if self.reflex_engine is not None and not interaction_secrets and request.channel_context is None:
+        if self.reflex_engine is not None and not _host_query and not interaction_secrets and request.channel_context is None:
             allowed, _ = self.capability_registry.can(identity.id, "reflex.execute")
             if allowed:
                 try:
@@ -992,7 +1001,7 @@ class IdentityRuntime:
 
         _prometheus_evolved = False
         stage_started = trace.start_stage()
-        if self.prometheus and _reflex_dispatch is None and request.channel_context is None:
+        if self.prometheus and not _host_query and _reflex_dispatch is None and request.channel_context is None:
             try:
                 self.prometheus.reconcile_executive(identity.id)
                 self.prometheus.begin_interaction(request.id)
@@ -1031,13 +1040,16 @@ class IdentityRuntime:
                 "duration_ms": _reflex_dispatch["timings_ms"]["total"],
                 "error": None,
             })
-        from core.self_knowledge import SelfKnowledge, needs_grounding, grounding_context, guard_response, SECTIONS, grounding_sections
+        from core.self_knowledge import (
+            SECTIONS, SelfKnowledge, grounding_context, grounding_sections, guard_response,
+            needs_grounding, render_verified,
+        )
         _self_reader = SelfKnowledge(self._storage, identity.id) if self._storage else None
         # Only attach sections relevant to the question: the full snapshot's
         # capabilities inventory alone is ~4k tokens, which single-handedly
         # pushed grounded chat turns past provider TPM limits.
         _grounding_snapshot = (
-            _self_reader.snapshot(sections=grounding_sections(sanitized_input))
+            _self_reader.snapshot(sections=("runtime",) if _host_query else grounding_sections(sanitized_input))
             if _self_reader and needs_grounding(sanitized_input) else None
         )
         _grounding_metadata = None
@@ -1065,11 +1077,9 @@ class IdentityRuntime:
                     requested = args.get("sections")
                     if requested is not None and (not isinstance(requested, list) or any(x not in SECTIONS for x in requested)):
                         raise ValueError('invalid sections')
-                    _grounding_snapshot = _self_reader.snapshot()
-                    view = dict(_grounding_snapshot)
-                    if requested is not None:
-                        view['sections'] = {name:view['sections'][name] for name in requested}
-                    return json.dumps(view)
+                    sections = list(_grounding_snapshot["sections"]) if requested is None else requested
+                    _grounding_snapshot = _self_reader.snapshot(sections=sections)
+                    return json.dumps(_grounding_snapshot)
                 except (ValueError, TypeError):
                     return json.dumps({"error":"invalid self-state sections"})
 
@@ -1185,7 +1195,10 @@ class IdentityRuntime:
         _generation_error: Optional[Exception] = None
         _generation_mode = "unavailable"
         _latency: Optional[float] = None
-        if _reflex_dispatch is not None:
+        if _host_query:
+            raw_output = render_verified(_grounding_snapshot)
+            _generation_mode = "runtime_self_inspection"
+        elif _reflex_dispatch is not None:
             raw_output = (
                 f"Started reflex `{_reflex_dispatch['reflex_id']}` as durable task "
                 f"`{_reflex_dispatch['task_id']}` using promoted procedure "
@@ -1277,6 +1290,7 @@ class IdentityRuntime:
         stage_started = trace.start_stage()
         if (
             _reflex_dispatch is None
+            and not _host_query
             and not _prometheus_evolved
             and self.prometheus
             and request.channel_context is None
@@ -1299,13 +1313,13 @@ class IdentityRuntime:
                 )
         trace.end_stage("prometheus_post", stage_started)
 
-        if _grounding_snapshot is not None and not _has_evidence:
+        if _grounding_snapshot is not None and not _host_query and not _has_evidence:
             # The snapshot-citation contract exists to stop unverifiable
             # SELF claims. When this turn already has verified tool evidence,
             # the evidence itself is the contract; forcing prose through the
             # citation validator would dump the tracking card over a perfectly
             # sound, evidenced answer (live chat finding).
-            raw_output, _grounding_metadata = guard_response(raw_output, _grounding_snapshot, current=_self_reader.snapshot())
+            raw_output, _grounding_metadata = guard_response(raw_output, _grounding_snapshot, current=_self_reader.snapshot(sections=_grounding_snapshot["sections"]))
             if _grounding_metadata['guard'] == 'fallback':
                 _generation_mode = 'runtime_grounded_fallback'
 

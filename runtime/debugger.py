@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Optional
 
+from core.cognitive_engine import memory_excerpt
+
 
 DEBUG_INDEX_NAMESPACE = "debug.index"
 DEBUG_NAMESPACE_PREFIX = "debug.interaction:"
@@ -94,17 +96,17 @@ def _laws_consulted(sections: Dict[str, Dict[str, Any]], evidence: list[dict]) -
     return sorted(laws)
 
 
-def _matching_memories(runtime: Any, identity_id: str, user_id: str, memory_block: str) -> list[dict]:
-    if not memory_block:
+def _matching_memories(runtime: Any, identity_id: str, user_id: str, selected_ids: set[str]) -> list[dict]:
+    if not selected_ids:
         return []
     matches = []
     for memory in runtime.memory_store.by_user(identity_id, user_id):
-        if memory.content and memory.content in memory_block:
+        if memory.id in selected_ids:
             matches.append(
                 {
                     "id": memory.id,
                     "type": memory.memory_type.value,
-                    "content": memory.content,
+                    "content": memory_excerpt(memory.content),
                     "importance": memory.importance,
                     "created_at": memory.created_at.isoformat(),
                     "tags": list(memory.tags),
@@ -217,7 +219,7 @@ def build_debug_record(
             runtime,
             identity_id,
             user_id,
-            sections.get("memory", {}).get("content", ""),
+            set(context.source_ids.get("memory", ())) | set(context.source_ids.get("recent", ())),
         ),
         "evidence": evidence,
         "confidence": {
