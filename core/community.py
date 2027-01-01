@@ -233,7 +233,7 @@ class CommunityStore:
                 "FROM artifacts ORDER BY updated_at DESC LIMIT 10"):
             item = dict(r)
             ver = self._db.execute(
-                "SELECT status, exit_code, artifact_version FROM verifications "
+                "SELECT status, exit_code, artifact_version, stderr FROM verifications "
                 "WHERE artifact_id=? ORDER BY verified_at DESC LIMIT 1",
                 (item["artifact_id"],)).fetchone()
             item["last_verification"] = dict(ver) if ver else None
@@ -511,6 +511,16 @@ class CommunityStore:
             raise ValueError("artifact not found")
         code = _extract_python(row["body"])
         digest = hashlib.sha256(row["body"].encode()).hexdigest()
+        # Re-verifying an unchanged artifact teaches nothing: the first
+        # verification run verified the same broken artifact 11 times.
+        prior = self._db.execute(
+            "SELECT status FROM verifications WHERE artifact_id=? "
+            "AND body_sha256=? ORDER BY verified_at DESC LIMIT 1",
+            (row["artifact_id"], digest)).fetchone()
+        if prior is not None:
+            raise ValueError(
+                f"already verified at this version: {prior['status']}; "
+                "change the artifact before verifying again")
         if code is None:
             status, exit_code, out, err = "no_python_code", None, "", ""
         else:

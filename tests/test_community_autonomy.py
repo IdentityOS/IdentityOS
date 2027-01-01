@@ -248,3 +248,26 @@ def test_verify_artifact_failure_and_no_code(store):
     assert r.applied[0]["detail"]["status"] == "failed"
     assert r.applied[0]["detail"]["exit_code"] == 3
     assert r.applied[1]["detail"]["status"] == "no_python_code"
+
+
+def test_reverify_unchanged_artifact_rejected(store):
+    store.wake("ada", lambda v: [
+        {"type": "write_artifact", "title": "Calc",
+         "body": "print(1)"}], now=T0 + HOUR)
+    store.wake("ada", lambda v: [
+        {"type": "verify_artifact", "title": "Calc"}], now=T0 + 2 * HOUR)
+    r = store.wake("bo", lambda v: [
+        {"type": "verify_artifact", "title": "Calc", "author": "ada"}],
+        now=T0 + HOUR)
+    assert "already verified" in r.rejected[0]["reason"]
+    # After a change, verification runs again and stderr is visible.
+    store.wake("ada", lambda v: [
+        {"type": "write_artifact", "title": "Calc",
+         "body": "raise ValueError('boom')"}], now=T0 + 3 * HOUR)
+    r = store.wake("ada", lambda v: [
+        {"type": "verify_artifact", "title": "Calc"}], now=T0 + 4 * HOUR)
+    assert r.applied[0]["detail"]["status"] == "failed"
+    seen = {}
+    store.wake("bo", lambda v: seen.update(a=v["artifacts"]) or [],
+               now=T0 + 2 * HOUR)
+    assert "boom" in seen["a"][0]["last_verification"]["stderr"]
