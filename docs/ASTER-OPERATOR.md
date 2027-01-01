@@ -74,7 +74,7 @@ Every message discloses Aster's identity:
 
 ```
 — Aster / IdentityOS / Persistent Resource & Collaboration Operator /
-  Acting under delegated authority for Arsène Manzi / https://github.com/lacebx/IdentityOS
+  Acting under delegated authority for Arsène Manzi / https://github.com/IdentityOS/IdentityOS
 ```
 
 ## Running Aster

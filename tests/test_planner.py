@@ -47,7 +47,7 @@ def _matched(router, query, skills):
 
 def test_owner_repo_fires_only_github(router):
     skills = _skills_for("datetime", "calc", "text", "weather", "web", "file_tools", "github", "system_info")
-    hits = _matched(router, "how many stars does lacebx/IdentityOS have", skills)
+    hits = _matched(router, "how many stars does IdentityOS/IdentityOS have", skills)
     assert all(h.startswith("github.") for h in hits), hits
     assert hits  # should fire at least one github skill
 

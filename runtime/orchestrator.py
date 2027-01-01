@@ -47,7 +47,7 @@ from core.user_profile import UserProfile, extract_user_facts, try_explicit_abst
 from runtime.event_bus import EventBus, EventType
 from runtime.debugger import build_debug_record, persist_debug_record
 from runtime.observability import InteractionTrace
-from runtime.persistence import InMemoryBackend
+from runtime.persistence import InMemoryBackend, dedupe_memory_records
 from runtime.sensitive import protect_explicit_secrets, resolve_sensitive_parameters
 
 # Prometheus is optional
@@ -411,15 +411,19 @@ class IdentityRuntime:
     def register(self, identity: IdentitySpec) -> None:
         self.identity_store.save(identity)
         self.timeline_registry.create(identity.id)
-        self._fact_stores[identity.id] = FactStore()
+        # Do not wipe an already-loaded fact store when re-registering
+        # (e.g. importing over an existing identity).
+        self._fact_stores.setdefault(identity.id, FactStore())
         if self._storage:
             snapshot_data = identity.to_dict()
             self._storage.save(identity.id, "identity_spec", snapshot_data)
-            if not self._storage.load(identity.id, "latest_snapshot"):
-                self._storage.save(
-                    identity.id, "latest_snapshot",
-                    {"modules": {"identity": snapshot_data}},
-                )
+            # Always refresh latest_snapshot: load() reads it first, so
+            # leaving a previous snapshot would resurrect the old spec
+            # after a re-import/restart.
+            self._storage.save(
+                identity.id, "latest_snapshot",
+                {"modules": {"identity": snapshot_data}},
+            )
         self._emit(EventType.IDENTITY_LOADED, identity_id=identity.id, name=identity.name)
 
     def load_persisted(self) -> int:
@@ -441,7 +445,9 @@ class IdentityRuntime:
     def _load_persisted_memories(self, identity_id: str) -> int:
         if not self._storage:
             return 0
-        mem_dicts = self._storage.load_memories(identity_id)
+        # Collapse duplicate-id groups to the most recent version, even if
+        # a custom backend returns every archived row.
+        mem_dicts = dedupe_memory_records(self._storage.load_memories(identity_id))
         count = 0
         for d in mem_dicts:
             try:
@@ -451,10 +457,17 @@ class IdentityRuntime:
                     d = dict(d)
                     d["user_id"] = identity_id
                 frag = MemoryFragment.from_dict(d)
-                if self.memory_store.get(frag.id):
+                # Last record wins for a duplicate id. Older stores may
+                # contain an original plus an appended correction with the
+                # same id; keeping the first resurrected the stale value
+                # after restart. (save_memory now upserts, so new stores
+                # should not grow duplicates at all.)
+                existing = self.memory_store.get(frag.id)
+                if existing is not None and existing.identity_id != identity_id:
                     continue
                 self.memory_store.add(frag)
-                count += 1
+                if existing is None:
+                    count += 1
             except Exception:
                 continue
         return count
@@ -781,6 +794,18 @@ class IdentityRuntime:
     def unload(self, identity_id: str) -> bool:
         self._emit(EventType.IDENTITY_UNLOADED, identity_id=identity_id)
         self._executive_recovered.discard(identity_id)
+        # Clear every per-identity cache, not just the spec. Otherwise a
+        # later load() re-read the spec but kept serving stale memories,
+        # facts, and user profiles from before the unload.
+        self.memory_store.clear_identity(identity_id)
+        self._fact_stores.pop(identity_id, None)
+        for key in [k for k in self._user_profiles if k[0] == identity_id]:
+            del self._user_profiles[key]
+        # Session fact-store forks of this identity are stale snapshots of
+        # the canonical store; drop them so they re-fork after reload.
+        for session_id, owner in list(self._sessions.items()):
+            if owner == identity_id:
+                self._session_fact_stores.pop(session_id, None)
         return self.identity_store.delete(identity_id)
 
     def start_session(
@@ -1152,6 +1177,10 @@ class IdentityRuntime:
             session_id=session_id, session_mode=session_mode,
             emotion_state=emotion_state,
             capability_prompts=cap_prompts if cap_prompts else None,
+            # Only advertise capability fragments for tools actually offered
+            # in this turn's bounded catalog; fragments for ranked-out tools
+            # teach the model to call tools it does not have.
+            offered_capability_names=list(_tool_map.values()),
             evidence_results=None,
             channel_context=request.channel_context,
         )
@@ -1319,6 +1348,22 @@ class IdentityRuntime:
                         _disc.append(f"  \u2022 {_r['capability']}.{_r['action']} failed: {_r.get('error', {}).get('message', 'unknown')[:150]}")
                 _disc.append("")
                 raw_output = "\n".join(_disc) + raw_output
+
+        if not str(raw_output or "").strip():
+            # A blank model reply (empty/whitespace/None from the adapter,
+            # or an empty post-check/guard result) must not surface as a
+            # blank response or be stored as an empty assistant turn.
+            _generation_mode = "empty_model_response"
+            raw_output = (
+                "[Generation unavailable] The model returned an empty reply. "
+                "The request is deferred; no reply was produced."
+            )
+            self._emit_subsystem_failure(
+                "model_generation_empty",
+                RuntimeError("model returned an empty reply"),
+                identity_id=identity.id,
+                session_id=session_id,
+            )
 
         stage_started = trace.start_stage()
         output_policy = self.policy_engine.evaluate(raw_output, scope=PolicyScope.OUTPUT)

@@ -19,7 +19,7 @@ class SkillValidatorCapability(Capability):
     version = "1.0.0"
     author = "IdentityOS"
     license = "MIT"
-    homepage = "https://github.com/lacebx/IdentityOS"
+    homepage = "https://github.com/IdentityOS/IdentityOS"
     description = "Validate Python skill code for syntax errors, test imports, and verify Capability interface compliance"
     permissions = ["public"]
 

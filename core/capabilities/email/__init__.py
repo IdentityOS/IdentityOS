@@ -95,7 +95,7 @@ class EmailCapability(Capability):
     version = "1.0.0"
     author = "IdentityOS"
     license = "MIT"
-    homepage = "https://github.com/lacebx/IdentityOS"
+    homepage = "https://github.com/IdentityOS/IdentityOS"
     description = "Send and receive email through a file mailbox or SMTP/IMAP"
     permissions = ["email.send", "email.read"]
 

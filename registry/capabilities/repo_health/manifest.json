@@ -3,8 +3,8 @@
   "name": "Repository Health",
   "version": "1.0.0",
   "author": "Daedalus",
-  "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
   "description": "Analyzes repository health across multiple dimensions: code quality, test coverage, documentation freshness, dependency age, CI stability, issue resolution time, benchmark consistency, and architectural drift. Produces actionable health reports with trend analysis.",
   "provider": "core.capabilities.daedalus.RepoHealthCapability",
   "config_schema": {
@@ -12,7 +12,11 @@
     "properties": {
       "depth": {
         "type": "string",
-        "enum": ["quick", "standard", "comprehensive"],
+        "enum": [
+          "quick",
+          "standard",
+          "comprehensive"
+        ],
         "default": "standard",
         "description": "Analysis depth"
       },

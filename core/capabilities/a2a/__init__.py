@@ -27,7 +27,7 @@ class A2ACapability(Capability):
     version = "1.0.0"
     author = "IdentityOS"
     license = "MIT"
-    homepage = "https://github.com/lacebx/IdentityOS"
+    homepage = "https://github.com/IdentityOS/IdentityOS"
     description = "Agent-to-Agent interoperability: discover an agent's card, inspect its capabilities, and exchange messages"
     permissions = ["public"]
     default_grants: list[str] = []

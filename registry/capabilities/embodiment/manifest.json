@@ -3,8 +3,8 @@
   "name": "Cross-Device Embodiment",
   "version": "1.0.0",
   "author": "IdentityOS",
-  "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
   "description": "Use host-authorized cameras, voice, browsers, and desktops in one durable task.",
   "provider": "core.capabilities.embodiment.EmbodimentCapability",
   "config_schema": {

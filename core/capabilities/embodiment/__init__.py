@@ -16,7 +16,7 @@ class EmbodimentCapability(Capability):
     version = "1.0.0"
     author = "IdentityOS"
     license = "MIT"
-    homepage = "https://github.com/lacebx/IdentityOS"
+    homepage = "https://github.com/IdentityOS/IdentityOS"
     description = "Use host-authorized cameras, voice, browsers, and desktops in one durable task"
     permissions = ["public", "embodiment:execute"]
 

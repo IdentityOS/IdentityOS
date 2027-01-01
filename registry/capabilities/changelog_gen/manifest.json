@@ -3,8 +3,8 @@
   "name": "Changelog Generator",
   "version": "1.0.0",
   "author": "Daedalus",
-  "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
   "description": "Generates structured changelogs from git history, commit messages, and pull request descriptions. Categorizes changes, detects breaking changes, links to related issues, and produces release notes suitable for human and automated consumption.",
   "provider": "core.capabilities.daedalus.ChangelogGenCapability",
   "config_schema": {
@@ -12,7 +12,11 @@
     "properties": {
       "style": {
         "type": "string",
-        "enum": ["keepachangelog", "semantic", "concise"],
+        "enum": [
+          "keepachangelog",
+          "semantic",
+          "concise"
+        ],
         "default": "keepachangelog",
         "description": "Changelog format style"
       },

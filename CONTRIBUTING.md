@@ -7,7 +7,7 @@ IdentityOS is an open runtime for persistent AI identities. Contributions are we
 ## Quick start
 
 ```bash
-git clone https://github.com/lacebx/IdentityOS.git
+git clone https://github.com/IdentityOS/IdentityOS.git
 cd IdentityOS
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e .
@@ -17,9 +17,9 @@ bash demo.sh
 
 ## Where to start
 
-Pick any issue labeled [`good first issue`](https://github.com/lacebx/IdentityOS/labels/good%20first%20issue). These are scoped to be self-contained and have clear success criteria.
+Pick any issue labeled [`good first issue`](https://github.com/IdentityOS/IdentityOS/labels/good%20first%20issue). These are scoped to be self-contained and have clear success criteria.
 
-Current active milestone: [Capability Marketplace](https://github.com/lacebx/IdentityOS/issues/38)
+Current active milestone: [Capability Marketplace](https://github.com/IdentityOS/IdentityOS/issues/38)
 
 ## Code standards
 
@@ -272,7 +272,7 @@ Subsystem READMEs (in `core/*/README.md`) should explain:
 ### Setup
 
 ```bash
-git clone https://github.com/lacebx/IdentityOS.git
+git clone https://github.com/IdentityOS/IdentityOS.git
 cd IdentityOS
 pip install -e .
 ```
@@ -287,7 +287,7 @@ pip install -e .
 
 ### Need Help?
 
-- Open a [Discussion](https://github.com/lacebx/IdentityOS/discussions)
+- Open a [Discussion](https://github.com/IdentityOS/IdentityOS/discussions)
 - Comment on a relevant issue
 - Join the community (coming soon)
 

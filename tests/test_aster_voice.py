@@ -73,7 +73,7 @@ def test_canonical_address_and_display():
 def test_full_signature_exact():
     assert ASTER_SIGNATURE.startswith("Aster\n")
     assert "AI Identity · IdentityOS" in ASTER_SIGNATURE
-    assert "https://github.com/lacebx/IdentityOS" in ASTER_SIGNATURE
+    assert "https://github.com/IdentityOS/IdentityOS" in ASTER_SIGNATURE
     assert "Arsène Manzi" in ASTER_SIGNATURE
     assert not ASTER_SIGNATURE.startswith(EM)
     assert not ASTER_SIGNATURE.startswith("--")
@@ -103,7 +103,7 @@ def test_html_plain_equivalence():
     html, out_variant = render_html_body(body, identity)
     assert out_variant == "full"
     assert "Hello Arsène." in html and "Testing identity." in html
-    assert "Aster" in html and "https://github.com/lacebx/IdentityOS" in html
+    assert "Aster" in html and "https://github.com/IdentityOS/IdentityOS" in html
     assert count_em_dashes(html) == 0
     # Unsigned bodies convert completely without duplicating a sign-off.
     plain, variant2 = split_signature("Just a note.\n\nBest, Aster", identity)

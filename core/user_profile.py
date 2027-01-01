@@ -33,6 +33,28 @@ class EvidenceRecord:
     turn_index: int = 0
 
 
+def _evidence_is_uncertain(evidence: List[EvidenceRecord]) -> bool:
+    """Whether an evidence chain leaves the current value unresolved.
+
+    Semantics (latest disclosure wins, confirmation resolves):
+    the current value is always the most recent disclosure. It is
+    uncertain only while a conflicting value exists in the chain AND
+    the latest value has not yet been confirmed by a second, agreeing
+    disclosure immediately after it. So blue -> green is uncertain,
+    but blue -> green -> green is resolved and green is shown and
+    recalled. A later flip (green -> blue, stated once) becomes
+    uncertain again until blue is confirmed. Counting total evidence
+    per value was rejected: a value stated many times long ago should
+    not outweigh a correction the user has since confirmed.
+    """
+    if len(evidence) < 2:
+        return False
+    unique_values = {str(e.value) for e in evidence}
+    if len(unique_values) <= 1:
+        return False
+    return str(evidence[-1].value) != str(evidence[-2].value)
+
+
 @dataclass
 class UserFact:
     fact_id: str
@@ -90,7 +112,14 @@ class UserFact:
             times_mentioned=data.get("times_mentioned", 1),
             evidence=evidence,
             contradictions=data.get("contradictions", 0),
-            uncertain=data.get("uncertain", False),
+            # Recompute from evidence when available so profiles persisted
+            # by the old "uncertain forever" logic recover once the latest
+            # value had in fact been confirmed.
+            uncertain=(
+                _evidence_is_uncertain(evidence)
+                if evidence
+                else data.get("uncertain", False)
+            ),
         )
 
 
@@ -128,28 +157,30 @@ class UserProfile:
             turn_index=len(self._facts),
         )
         if existing:
+            previous_value = (
+                existing.evidence[-1].value if existing.evidence else existing.value
+            )
             existing.evidence.append(evidence_record)
             existing.times_mentioned += 1
             existing.last_confirmed = now
-            unique_values = set(str(e.value) for e in existing.evidence)
-            if len(unique_values) > 1:
+            # A contradiction is a disclosure that differs from the
+            # immediately preceding one. Confirming the current value
+            # again is not a new contradiction, even though older rival
+            # values remain in the evidence chain.
+            if str(value) != str(previous_value):
                 existing.contradictions += 1
-                existing.uncertain = True
-                # The latest explicit user disclosure is the current value.
-                # Keep the full contradictory evidence chain and lower
-                # confidence, but never answer with a superseded disclosure.
-                existing.value = value
-                existing.confidence = self._compute_confidence(
-                    existing.evidence,
-                    current_value=value,
-                )
-                if source:
-                    existing.source_conversation = source
-                return existing
-            # All evidence agrees
+            # The latest explicit user disclosure is the current value.
+            # Keep the full contradictory evidence chain and lower
+            # confidence, but never answer with a superseded disclosure.
+            # Uncertain only while unresolved (see _evidence_is_uncertain):
+            # a confirming repeat of the latest value clears it, so the
+            # value renders in to_prompt_block and is used by recall.
             existing.value = value
-            existing.uncertain = False
-            existing.confidence = self._compute_confidence(existing.evidence)
+            existing.uncertain = _evidence_is_uncertain(existing.evidence)
+            existing.confidence = self._compute_confidence(
+                existing.evidence,
+                current_value=value,
+            )
             if source:
                 existing.source_conversation = source
             return existing

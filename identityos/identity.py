@@ -48,6 +48,151 @@ if TYPE_CHECKING:
     from runtime.orchestrator import IdentityRuntime
 
 
+def _restore_portable_state(runtime: Any, identity_id: str, data: Dict[str, Any]) -> int:
+    """Restore an exported portable dict into *runtime* and persist it.
+
+    Every section that export() writes is restored here and written through
+    to storage, so imported state survives a restart instead of living only
+    in memory. Returns the number of items imported. Sections absent from
+    *data* are left untouched.
+    """
+    count = 0
+
+    # Memories: collapse duplicate-id groups to the most recent version
+    # (counting distinct ids), then upsert in memory and persist each one.
+    from runtime.persistence import dedupe_memory_records
+    source_identity_id = (data.get("identity") or {}).get("id")
+    for m in dedupe_memory_records(list(data.get("memories", []) or [])):
+        from core.memory import MemoryFragment
+        try:
+            frag = MemoryFragment.from_dict(m)
+            frag.identity_id = identity_id
+            if not frag.user_id or frag.user_id == source_identity_id:
+                # Identity-scoped default user of the source identity maps
+                # to the target identity's default user; memories owned by
+                # a distinct real user keep their user_id.
+                frag.user_id = identity_id
+            runtime.memory_store.add(frag)
+            runtime._persist_memory(frag)
+            count += 1
+        except Exception:
+            pass
+
+    # Goals / intentions
+    if data.get("goals") is not None:
+        for gd in data.get("goals", []) or []:
+            from core.goals import Goal
+            try:
+                goal = Goal.from_dict(gd)
+                goal.metadata["identity_id"] = identity_id
+                runtime.goal_engine.add(goal)
+                count += 1
+            except Exception:
+                pass
+        runtime._persist_goals(identity_id)
+
+    if data.get("intentions") is not None:
+        for id_ in data.get("intentions", []) or []:
+            from core.intentions import Intention
+            try:
+                intention = Intention.from_dict(id_)
+                intention.metadata["identity_id"] = identity_id
+                runtime.intention_engine.add(intention)
+                count += 1
+            except Exception:
+                pass
+        runtime._persist_intentions(identity_id)
+
+    # Relationships (skip edges that already exist)
+    if data.get("relationships") is not None:
+        from identity_graph.graph import EdgeType, TrustLevel
+        existing = {
+            (e.source_id, e.target_id, e.edge_type)
+            for e in runtime.identity_graph.get_relationships(identity_id)
+        }
+        for rd in data.get("relationships", []) or []:
+            try:
+                tl_val = rd.get("trust_level", 2)
+                if isinstance(tl_val, str):
+                    tl_val = TrustLevel[tl_val.upper()].value
+                source_id = rd.get("source_id", identity_id)
+                target_id = rd.get("target_id", "")
+                edge_type = EdgeType(rd.get("edge_type", "peer"))
+                if (source_id, target_id, edge_type) in existing:
+                    continue
+                runtime.identity_graph.connect(
+                    source_id=source_id,
+                    target_id=target_id,
+                    edge_type=edge_type,
+                    trust_level=TrustLevel(tl_val),
+                    context=rd.get("context", ""),
+                )
+                existing.add((source_id, target_id, edge_type))
+                count += 1
+            except Exception:
+                pass
+        runtime._persist_relationships(identity_id)
+
+    # Timeline (merge by event id)
+    tl_data = data.get("timeline")
+    if tl_data:
+        timeline = runtime.timeline_registry.get_or_create(identity_id)
+        existing_ids = {e.id for e in timeline.events()}
+        for ed in tl_data.get("events", []) or []:
+            try:
+                if ed.get("id") in existing_ids:
+                    continue
+                from core.timeline import LifeEvent, LifeEventType
+                occurred_at = ed.get("occurred_at")
+                if isinstance(occurred_at, str):
+                    occurred_at = datetime.fromisoformat(occurred_at)
+                event = LifeEvent(
+                    id=ed.get("id", str(uuid.uuid4())),
+                    identity_id=identity_id,
+                    event_type=LifeEventType(ed["event_type"]),
+                    title=ed.get("title", ""),
+                    description=ed.get("description", ""),
+                    significance=ed.get("significance", 3),
+                    linked_entity_id=ed.get("linked_entity_id"),
+                    metadata=ed.get("metadata", {}) or {},
+                )
+                if occurred_at is not None:
+                    event.occurred_at = occurred_at
+                timeline.record(event)
+                existing_ids.add(event.id)
+                count += 1
+            except Exception:
+                pass
+        runtime._persist_timeline(identity_id)
+
+    # Fact store
+    fact_store_data = data.get("fact_store")
+    if fact_store_data:
+        try:
+            from core.identity_facts import FactStore
+            store = FactStore.from_dict_full(fact_store_data)
+            runtime._fact_stores[identity_id] = store
+            runtime._save_fact_store(identity_id)
+            count += len(store)
+        except Exception:
+            pass
+
+    # User profile (export carries the identity-scoped default profile)
+    profile_data = data.get("user_profile")
+    if profile_data:
+        try:
+            from core.user_profile import UserProfile
+            profile = UserProfile.from_dict(profile_data)
+            profile.user_id = identity_id
+            runtime._user_profiles[(identity_id, identity_id)] = profile
+            runtime._save_user_profile(identity_id, identity_id)
+            count += len(profile.all_facts()) if hasattr(profile, "all_facts") else 1
+        except Exception:
+            pass
+
+    return count
+
+
 # ---------------------------------------------------------------------------
 # Identity class — main entry point
 # ---------------------------------------------------------------------------
@@ -141,68 +286,7 @@ class Identity:
         spec = IdentitySpec.from_dict(data.get("identity", data))
         runtime.register(spec)
 
-        # Restore memories
-        for m in data.get("memories", []):
-            from core.memory import MemoryFragment
-            try:
-                runtime.memory_store.add(MemoryFragment.from_dict(m))
-            except Exception:
-                pass
-
-        # Restore goals
-        for gd in data.get("goals", []):
-            from core.goals import Goal
-            try:
-                runtime.goal_engine.add(Goal.from_dict(gd))
-            except Exception:
-                pass
-
-        # Restore intentions
-        for id_ in data.get("intentions", []):
-            from core.intentions import Intention
-            try:
-                runtime.intention_engine.add(Intention.from_dict(id_))
-            except Exception:
-                pass
-
-        # Restore relationships
-        for rd in data.get("relationships", []):
-            from identity_graph.graph import EdgeType, TrustLevel
-            try:
-                tl_val = rd.get("trust_level", 2)
-                if isinstance(tl_val, str):
-                    from identity_graph.graph import TrustLevel as TL
-                    tl_val = TL[tl_val.upper()].value
-                runtime.identity_graph.connect(
-                    source_id=rd.get("source_id", spec.id),
-                    target_id=rd.get("target_id", ""),
-                    edge_type=EdgeType(rd.get("edge_type", "peer")),
-                    trust_level=TrustLevel(tl_val),
-                    context=rd.get("context", ""),
-                )
-            except Exception:
-                pass
-
-        # Restore timeline
-        tl_data = data.get("timeline")
-        if tl_data:
-            timeline = runtime.timeline_registry.get_or_create(spec.id)
-            if tl_data.get("events"):
-                from core.timeline import LifeEvent, LifeEventType
-                for ed in tl_data["events"]:
-                    try:
-                        timeline.record(
-                            LifeEvent(
-                                id=ed.get("id", str(uuid.uuid4())),
-                                identity_id=spec.id,
-                                event_type=LifeEventType(ed["event_type"]),
-                                title=ed.get("title", ""),
-                                description=ed.get("description", ""),
-                                significance=ed.get("significance", 3),
-                            )
-                        )
-                    except Exception:
-                        pass
+        _restore_portable_state(runtime, spec.id, data)
 
         return IdentityObject(runtime, spec.id)
 
@@ -421,8 +505,21 @@ class IdentityObject:
         ]
 
     def forget(self, memory_id: str) -> bool:
-        """Remove a specific memory by ID."""
-        return self._runtime.memory_store.remove(memory_id)
+        """Remove a specific memory by ID, including its persisted record.
+
+        Deleting only the in-memory fragment let the memory resurrect on
+        the next load/restart, so the backend record is deleted too.
+        """
+        removed = self._runtime.memory_store.remove(memory_id)
+        storage = getattr(self._runtime, "_storage", None)
+        deleted_persisted = False
+        if storage is not None:
+            delete_memory = getattr(storage, "delete_memory", None)
+            if callable(delete_memory):
+                deleted_persisted = bool(
+                    delete_memory(self._identity_id, memory_id)
+                )
+        return removed or deleted_persisted
 
     def memories(
         self,
@@ -1276,40 +1373,11 @@ class IdentityObject:
         """
         Import data into this identity from a portable dict.
 
-        Returns the number of items imported.
+        All exported sections (memories, goals, intentions, relationships,
+        timeline, fact store, user profile) are restored and persisted, so
+        the import survives a restart. Returns the number of items imported.
         """
-        count = 0
-
-        # Import goals
-        for gd in data.get("goals", []):
-            from core.goals import Goal
-            try:
-                self._runtime.goal_engine.add(Goal.from_dict(gd))
-                count += 1
-            except Exception:
-                pass
-
-        # Import intentions
-        for id_ in data.get("intentions", []):
-            from core.intentions import Intention
-            try:
-                self._runtime.intention_engine.add(Intention.from_dict(id_))
-                count += 1
-            except Exception:
-                pass
-
-        # Import memories
-        for md in data.get("memories", []):
-            try:
-                from core.memory import MemoryFragment
-                frag = MemoryFragment.from_dict(md)
-                if not self._runtime.memory_store.get(frag.id):
-                    self._runtime.memory_store.add(frag)
-                    count += 1
-            except Exception:
-                pass
-
-        return count
+        return _restore_portable_state(self._runtime, self._identity_id, data)
 
     # ═══════════════════════════════════════════════════════════════════
     # User profile access

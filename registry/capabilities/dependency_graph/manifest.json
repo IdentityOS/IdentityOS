@@ -3,8 +3,8 @@
   "name": "Dependency Graph",
   "version": "1.0.0",
   "author": "Daedalus",
-  "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
   "description": "Generates dependency graphs between modules, packages, capabilities, and identities. Visualizes import relationships, detects circular dependencies, identifies untested modules, and maps the capability-identity-runtime dependency network.",
   "provider": "core.capabilities.daedalus.DependencyGraphCapability",
   "config_schema": {
@@ -12,7 +12,12 @@
     "properties": {
       "format": {
         "type": "string",
-        "enum": ["json", "dot", "mermaid", "text"],
+        "enum": [
+          "json",
+          "dot",
+          "mermaid",
+          "text"
+        ],
         "default": "text",
         "description": "Output format for dependency graph"
       },

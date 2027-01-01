@@ -20,7 +20,7 @@ class RegistryManagerCapability(Capability):
     version = "1.1.0"
     author = "IdentityOS"
     license = "MIT"
-    homepage = "https://github.com/lacebx/IdentityOS"
+    homepage = "https://github.com/IdentityOS/IdentityOS"
     description = "Publish new capabilities to the registry, install capabilities from the registry, and list available capabilities"
     permissions = ["public", "capability:manage"]
 

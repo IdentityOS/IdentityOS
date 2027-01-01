@@ -1,5 +1,5 @@
 {
-  "registry": "https://raw.githubusercontent.com/lacebx/IdentityOS/main/registry",
+  "registry": "https://raw.githubusercontent.com/IdentityOS/IdentityOS/main/registry",
   "description": "Identity Skill Pack (ISP) Registry — install curated capability bundles in one command",
   "packs": [
     {

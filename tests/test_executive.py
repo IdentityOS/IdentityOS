@@ -808,7 +808,7 @@ def test_is_acquisition_goal():
     assert is_acquisition_goal("create a speech capability")
     assert is_acquisition_goal("Please build a new command_exec capability")
     assert not is_acquisition_goal("what time is it")
-    assert not is_acquisition_goal("how many stars does lacebx/IdentityOS have")
+    assert not is_acquisition_goal("how many stars does IdentityOS/IdentityOS have")
 
 
 def test_status_questions_are_not_acquisition_goals():

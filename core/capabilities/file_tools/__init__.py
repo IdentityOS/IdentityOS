@@ -17,7 +17,7 @@ class FileToolsCapability(Capability):
     version = "1.0.0"
     author = "IdentityOS"
     license = "MIT"
-    homepage = "https://github.com/lacebx/IdentityOS"
+    homepage = "https://github.com/IdentityOS/IdentityOS"
     description = "Write, create, and modify files and directories on the local filesystem"
     permissions = ["filesystem:write"]
 

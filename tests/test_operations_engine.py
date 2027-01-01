@@ -933,7 +933,7 @@ class TestGitHubContactSource:
 
         calls = []
         src = GitHubContactSource(
-            ["lacebx/IdentityOS"], calls.append, search_repositories=False
+            ["IdentityOS/IdentityOS"], calls.append, search_repositories=False
         )
         need = Need(category="identity", description="identity runtime")
 

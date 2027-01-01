@@ -3,8 +3,8 @@
   "name": "File Tools",
   "version": "1.0.0",
   "author": "IdentityOS",
-  "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
   "description": "Write, append, and create files and directories",
   "provider": "core.capabilities.file_tools.FileToolsCapability",
   "config_schema": {

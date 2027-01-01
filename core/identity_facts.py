@@ -281,6 +281,11 @@ class FactStore:
                 source=source,
                 source_capability=source_capability,
                 evidence_ids=[evidence_id] if evidence_id else [],
+                # The replacement is the current fact, so it must be ACTIVE
+                # like a newly created fact. Leaving it PENDING made find()
+                # (which only matches ACTIVE) return None after a correction
+                # and made the replacement impossible to reinforce.
+                status=FactStatus.ACTIVE,
             )
             existing.supersede(new_fact.fact_id)
             self.log_event("superseded", existing,

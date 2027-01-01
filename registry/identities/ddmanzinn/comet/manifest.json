@@ -10,7 +10,7 @@
     "url": "https://github.com/ddmanzinn"
   },
   "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
   "runtime": {
     "identityos": ">=0.4"
   },

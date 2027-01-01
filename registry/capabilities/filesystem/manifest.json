@@ -3,8 +3,8 @@
   "name": "FileSystem",
   "version": "1.0.0",
   "author": "IdentityOS",
-  "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
   "description": "List directory contents, read text files, and inspect file metadata.",
   "provider": "core.capabilities.filesystem.FileSystemCapability",
   "config_schema": {

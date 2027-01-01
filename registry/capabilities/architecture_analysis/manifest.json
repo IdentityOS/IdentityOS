@@ -3,16 +3,20 @@
   "name": "Architecture Analysis",
   "version": "1.0.0",
   "author": "Daedalus",
-  "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
-  "description": "Analyzes codebase architecture, detects coupling patterns, identifies architectural weaknesses, maps module dependencies, evaluates layer separation, and produces architecture health reports with evidence and recommendations.",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
+  "description": "Analyzes codebase architecture with deterministic evidence: AST system map, curated knowledge-card retrieval, forbidden-import coupling detection, layer separation, and architecture health reports citing file:line.",
   "provider": "core.capabilities.daedalus.ArchitectureAnalysisCapability",
   "config_schema": {
     "type": "object",
     "properties": {
       "analysis_depth": {
         "type": "string",
-        "enum": ["quick", "deep", "full"],
+        "enum": [
+          "quick",
+          "deep",
+          "full"
+        ],
         "default": "deep",
         "description": "Depth of architectural analysis"
       },
@@ -51,6 +55,11 @@
     {
       "name": "architecture_analysis.produce_report",
       "description": "Produce comprehensive architecture health report",
+      "permission": "public"
+    },
+    {
+      "name": "architecture_analysis.repo_context",
+      "description": "Retrieve grounded repo evidence (system map + knowledge cards) for a question within a token budget",
       "permission": "public"
     }
   ]

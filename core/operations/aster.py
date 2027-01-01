@@ -28,9 +28,11 @@ ASTER_NAME = "Aster"
 #: personal-mailbox sender remains historically accurate for past mail only).
 ASTER_EMAIL = "aster.identityos@gmail.com"
 ASTER_DISPLAY_NAME = "Aster | IdentityOS"
-#: Project repo URL. The principal's GitHub username is derived from this
-#: (public project metadata, not a secret) for principal-knowledge gathering.
-ASTER_GITHUB_URL = "https://github.com/lacebx/IdentityOS"
+#: Project repo URL. This is an organization repo; its owner is not the
+#: principal's GitHub username and must not be used as one.
+ASTER_GITHUB_URL = "https://github.com/IdentityOS/IdentityOS"
+#: Principal's public GitHub username for principal-knowledge gathering.
+ASTER_PRINCIPAL_GITHUB_USER = "lacebx"
 #: The founder is a deployment-level fact (repository owner, principal,
 #: builder): safe for Aster to state from verified context, never to invent
 #: details beyond it.
@@ -42,7 +44,7 @@ ASTER_SIGNATURE = (
     "Aster\n"
     "AI Identity · IdentityOS\n"
     "Persistent identity, memory, relationships & capabilities\n"
-    "GitHub: https://github.com/lacebx/IdentityOS\n"
+    "GitHub: https://github.com/IdentityOS/IdentityOS\n"
     "\n"
     "Operated autonomously within permissions set by Arsène Manzi."
 )

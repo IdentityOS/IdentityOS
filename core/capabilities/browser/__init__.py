@@ -266,7 +266,7 @@ class BrowserCapability(Capability):
     version = "1.0.0"
     author = "IdentityOS"
     license = "MIT"
-    homepage = "https://github.com/lacebx/IdentityOS"
+    homepage = "https://github.com/IdentityOS/IdentityOS"
     description = (
         "Person-like web surfing: search, judge result usefulness, open pages, "
         "click/type/login, and act inside authenticated sessions (Comet-style)."

@@ -3,8 +3,8 @@
   "name": "Command Exec",
   "version": "1.0.0",
   "author": "IdentityOS",
-  "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
   "description": "Executes commands without shell expansion and returns actual stdout, stderr, and exit code",
   "provider": "core.capabilities.command_exec.CommandExecCapability",
   "config_schema": {

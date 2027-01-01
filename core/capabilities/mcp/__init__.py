@@ -37,7 +37,7 @@ class MCPCapability(Capability):
     version = "1.0.0"
     author = "IdentityOS"
     license = "MIT"
-    homepage = "https://github.com/lacebx/IdentityOS"
+    homepage = "https://github.com/IdentityOS/IdentityOS"
     description = "Generic Model Context Protocol client: discover and invoke tools on any MCP server"
     permissions = ["public"]
     # ``mcp.call`` is intentionally NOT a default grant; it must be explicitly

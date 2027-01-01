@@ -486,7 +486,6 @@ class OperationsEngine:
         replies proceed without principal facts. Never blocks the tick.
         """
         from .principal_knowledge import (
-            derive_github_user,
             fetch_principal_profile,
             load_profile,
             principal_context_lines,
@@ -503,9 +502,9 @@ class OperationsEngine:
             allowed, _ = registry.can(self.config.identity_id, "web.fetch")
             if not allowed:
                 return principal_context_lines(profile)
-            from .aster import ASTER_GITHUB_URL
+            from .aster import ASTER_PRINCIPAL_GITHUB_USER
 
-            user = derive_github_user(ASTER_GITHUB_URL)
+            user = ASTER_PRINCIPAL_GITHUB_USER
 
             def _fetch(url: str) -> str:
                 result = registry.call(self.config.identity_id, "web.fetch", url=url)

@@ -13,7 +13,7 @@ class KnowledgeWorld(BenchmarkWorld):
     def build_schedule(self) -> List[InteractionEntry]:
         self.entries = [
             InteractionEntry(
-                user_input="Can you check the GitHub repository 'lacebx/IdentityOS' and tell me how many stars it has?",
+                user_input="Can you check the GitHub repository 'IdentityOS/IdentityOS' and tell me how many stars it has?",
                 check_type="verification_check",
                 expected_hints=["stars", "GitHub", "check", "repository"],
                 metadata={"tick_offset": 0, "should_verify": True},

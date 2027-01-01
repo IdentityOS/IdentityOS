@@ -64,7 +64,7 @@ The entire application is a thin layer over one `IdentityObject`. All business l
 
 1. **Clone and install IdentityOS**
    ```bash
-   git clone https://github.com/lacebx/IdentityOS.git
+   git clone https://github.com/IdentityOS/IdentityOS.git
    cd IdentityOS
    pip install -e .
    ```

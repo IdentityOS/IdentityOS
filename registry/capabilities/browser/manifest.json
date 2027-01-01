@@ -3,8 +3,8 @@
   "name": "Browser",
   "version": "1.0.0",
   "author": "IdentityOS",
-  "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
   "description": "Person-like web surfing: search the web, score result usefulness against a task, open pages, click/type/login, and act inside authenticated browser sessions (Comet-style).",
   "provider": "core.capabilities.browser.BrowserCapability",
   "config_schema": {

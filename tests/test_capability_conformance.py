@@ -115,7 +115,11 @@ def test_analysis_capabilities_report_absent_benchmarks_as_observed_no_data(
     assert regressions.data["status"] == "no_data"
     assert regressions.data["regressions"] == []
     assert trend.success is True
-    assert trend.data == {"trend_files_found": 0, "status": "no_data"}
+    assert trend.data == {
+        "trend_files_found": 0,
+        "status": "no_data",
+        "trend": "UNKNOWN: no benchmark trend data supplied",
+    }
 
 
 def test_registry_publish_refuses_to_replace_existing_manifest(tmp_path):
@@ -343,6 +347,7 @@ class DemoCapability(Capability):
         "architecture_analysis.evaluate_separation": {},
         "architecture_analysis.identify_weaknesses": {},
         "architecture_analysis.produce_report": {},
+        "architecture_analysis.repo_context": {"question": "What is the north star of IdentityOS?"},
         "code_review.review_pr": {"title": "Conformance review"},
         "code_review.check_regressions": {},
         "code_review.verify_separation": {},

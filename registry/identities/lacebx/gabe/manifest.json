@@ -9,7 +9,7 @@
     "url": "https://github.com/lacebx"
   },
   "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
   "runtime": {
     "identityos": ">=0.4"
   },

@@ -3,8 +3,8 @@
   "name": "Code Review",
   "version": "1.0.0",
   "author": "Daedalus",
-  "license": "MIT",
-  "homepage": "https://github.com/lacebx/IdentityOS",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/IdentityOS/IdentityOS",
   "description": "Reviews pull requests and code changes with architectural perspective. Evaluates design decisions, identifies regressions, checks benchmark impact, verifies separation of concerns, and provides actionable feedback with evidence.",
   "provider": "core.capabilities.daedalus.CodeReviewCapability",
   "config_schema": {
@@ -12,7 +12,11 @@
     "properties": {
       "review_depth": {
         "type": "string",
-        "enum": ["surface", "standard", "deep"],
+        "enum": [
+          "surface",
+          "standard",
+          "deep"
+        ],
         "default": "deep",
         "description": "Depth of code review analysis"
       },

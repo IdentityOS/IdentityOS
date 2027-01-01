@@ -87,7 +87,7 @@ def test_tool_catalog_limits_schemas_by_query_relevance(tmp_path):
 
     definitions, mapping = registry.tool_catalog(
         "tester",
-        query="Find the latest release of lacebx/IdentityOS on GitHub",
+        query="Find the latest release of IdentityOS/IdentityOS on GitHub",
         limit=2,
     )
 
