@@ -42,6 +42,7 @@ SCHEMA_VERSION = 1
 DEFAULT_GRANT = 100
 MAX_ACTIONS_PER_WAKE = 20
 MAX_TEXT = 2000
+MAX_ARTIFACT_BODY = 8000  # work product needs more room than a message
 MAX_MESSAGES_PER_DAY = 10  # rolling 24h, per sender; stops reply loops
 
 Policy = Callable[[Dict[str, Any]], List[Dict[str, Any]]]
@@ -429,7 +430,11 @@ class CommunityStore:
         and bumps its version; it never overwrites a peer's artifact.
         """
         title = self._text(action, "title")
-        body = self._text(action, "body")
+        body = action.get("body")
+        if not isinstance(body, str) or not body.strip() or len(body) > MAX_ARTIFACT_BODY:
+            raise ValueError(
+                f"body must be non-empty text up to {MAX_ARTIFACT_BODY} chars")
+        body = body.strip()
         row = self._db.execute(
             "SELECT artifact_id, version FROM artifacts "
             "WHERE identity_id=? AND title=?", (actor, title)).fetchone()
